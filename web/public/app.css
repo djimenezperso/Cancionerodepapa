@@ -214,3 +214,20 @@ textarea.input{min-height:180px;resize:vertical;line-height:1.5}
 .au-bar i{display:block;height:100%;background:var(--brass);border-radius:99px;transition:width .4s}
 @keyframes au-slide{from{margin-left:-30%}to{margin-left:100%}}
 @media (max-width:560px){.au-track{grid-template-columns:minmax(0,1fr)}}
+
+.au-cmp{border:1px solid var(--night-3);border-radius:14px;padding:14px;margin:6px 0 16px;display:flex;flex-direction:column;gap:12px}
+.au-cmp-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.au-clock{font-variant-numeric:tabular-nums;font-size:22px;color:var(--brass-soft)}
+.au-range{width:100%;accent-color:var(--brass);height:32px}
+.au-cmp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.au-cmp-grid .btn{width:100%}
+.au-cmp-grid .btn.on,.au-btns .btn.on{background:var(--ivory);color:var(--night)}
+.au-ab{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
+.au-ab .btn.primary{flex:1;min-width:0}
+.au-swap{flex-direction:column;gap:2px;min-height:64px}.au-swap b{font-size:20px}.au-swap small{font-weight:400;opacity:.85;font-size:13px}
+.au-hint{color:var(--smoke);font-size:14px;margin:0}
+.au-phr li{padding:0;display:block}
+.au-go{display:grid;grid-template-columns:3.6em minmax(0,1fr);gap:10px;width:100%;text-align:left;background:none;border:0;padding:8px 4px;cursor:pointer;border-radius:8px}
+.au-go:hover{background:rgb(201 162 74 / .08)}
+.au-phr li.on .au-go{background:rgb(201 162 74 / .16)}
+@media (max-width:520px){.au-cmp-grid{grid-template-columns:minmax(0,1fr)}}
