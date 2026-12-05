@@ -1,7 +1,7 @@
 /* Cancionero de Papá — página principal (repertorio, nueva canción y vista de cada canción). */
 (function () {
   "use strict";
-  var VERSION = "5-dic-audio-5";
+  var VERSION = "5-dic-audio-6";
   var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2";
   var $view = document.getElementById("view"), $marquee = document.getElementById("marquee"), $toast = document.getElementById("toast");
   var state = { songs: null, loading: false, review: null, busy: null, error: null, files: [], q: "" };
@@ -120,7 +120,12 @@
     if (state.songs == null) {
       state.songs = load(CACHE, null);
       if (state.songs == null) { $view.replaceChildren(busy("Abriendo el cancionero…")); refresh().then(function () { if (state.songs == null) state.songs = []; route(); }); return; }
-      refresh().then(function () { if (!location.hash.match(/^#\/c\//) && !state.busy) route(); });
+      refresh().then(function () {
+        if (!location.hash.match(/^#\/c\//) && !state.busy) return route();
+        // si la canción abierta ha ganado audios desde la última vez, se vuelve a pintar para que salga «Comparar»
+        var m = location.hash.match(/^#\/c\/([^/]+)/), r = m ? byId(decodeURIComponent(m[1])) : null;
+        if (r && r.audio && r.song && !state.busy && !document.querySelector("[data-cmp-btn]")) route();
+      });
     }
     document.body.classList.toggle("on-song", parts[0] === "c");
     if (parts[0] !== "audio" && window.AUDIO_STOP) window.AUDIO_STOP();
@@ -314,7 +319,7 @@
       h("h1", { text: row.title || "Sin título" }),
       hasPhotos && row.song ? h("button", { class: "btn small" + (compare ? " on" : ""), "aria-pressed": compare ? "true" : "false",
         text: compare ? "Ocultar la hoja entera" : "Ver la hoja entera", onclick: function () { prefs.compare = !compare; store(PREF, prefs); cancion(id); } }) : null,
-      row.audio && row.song ? h("button", { class: "btn small" + (state.cmp === id ? " on" : ""), text: state.cmp === id ? "Cerrar comparar" : "Comparar con el audio",
+      row.audio && row.song ? h("button", { "data-cmp-btn": "1", class: "btn small" + (state.cmp === id ? " on" : ""), text: state.cmp === id ? "Cerrar comparar" : "Comparar con el audio",
         onclick: function () { state.cmp = state.cmp === id ? null : id; if (!state.cmp && window.AUDIO_STOP) window.AUDIO_STOP(); cancion(id); } }) : null,
       h("div", { class: "menu" }, h("button", { class: "btn small", "aria-haspopup": "true", text: "Más", onclick: function () { menuOpen = !menuOpen; pop.hidden = !menuOpen; } }), pop));
     var out = [bar];
