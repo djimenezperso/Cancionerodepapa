@@ -1,7 +1,7 @@
 /* Cancionero de Papá — página principal (repertorio, nueva canción y vista de cada canción). */
 (function () {
   "use strict";
-  var VERSION = "18-oct-v7";
+  var VERSION = "5-dic-audio";
   var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2";
   var $view = document.getElementById("view"), $marquee = document.getElementById("marquee"), $toast = document.getElementById("toast");
   var state = { songs: null, loading: false, review: null, busy: null, error: null, files: [], q: "" };
@@ -116,13 +116,15 @@
     if (!clave()) return door();
     $marquee.hidden = false;
     var hsh = location.hash.replace(/^#\/?/, ""), parts = hsh.split("/");
-    document.querySelectorAll(".tabs a").forEach(function (a) { a.classList.toggle("on", a.dataset.tab === (parts[0] === "nueva" ? "nueva" : parts[0] === "" ? "repertorio" : "")); });
+    document.querySelectorAll(".tabs a").forEach(function (a) { a.classList.toggle("on", a.dataset.tab === (parts[0] === "nueva" ? "nueva" : parts[0] === "audio" ? "audio" : parts[0] === "" ? "repertorio" : "")); });
     if (state.songs == null) {
       state.songs = load(CACHE, null);
       if (state.songs == null) { $view.replaceChildren(busy("Abriendo el cancionero…")); refresh().then(function () { if (state.songs == null) state.songs = []; route(); }); return; }
       refresh().then(function () { if (!location.hash.match(/^#\/c\//) && !state.busy) route(); });
     }
     document.body.classList.toggle("on-song", parts[0] === "c");
+    if (parts[0] !== "audio" && window.AUDIO_STOP) window.AUDIO_STOP();
+    if (parts[0] === "audio") return window.AUDIO_VIEW($view, { saveRow: saveRow, go: go, toast: toast });
     if (parts[0] === "nueva") return nueva();
     if (parts[0] === "c" && parts[1]) return cancion(decodeURIComponent(parts[1]));
     repertorio();

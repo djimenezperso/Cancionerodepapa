@@ -34,10 +34,13 @@ window.va('beforeSend',function(ev){try{if(localStorage.getItem('va-soy-yo')){va
   <nav class="tabs" aria-label="Secciones">
     <a href="#/" data-tab="repertorio">Repertorio</a>
     <a href="#/nueva" data-tab="nueva">Nueva canción</a>
+    <a href="#/audio" data-tab="audio">Desde un audio</a>
   </nav>
 </header>
 <main id="view"></main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="core.js"></script>
+<script src="audio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

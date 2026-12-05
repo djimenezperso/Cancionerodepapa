@@ -1,0 +1,222 @@
+/* Cancionero de Papá — «Desde un audio»: se sube un mp3, se separa la voz de la música,
+   se baja o sube el tono y se sacan las notas de la voz para escucharlas con el piano
+   y guardarlas en el cancionero. Todo se hace en el aparato (audio-worker.js). */
+(function () {
+  "use strict";
+  var SR = 44100;
+  var S = window.AUDIO_STATE = window.AUDIO_STATE || { file: null, title: "", orig: null, sep: null, semis: 0, shifted: null, mel: null, busy: null, err: null };
+  var worker = null, seq = 0, waits = {}, ctx = null, playing = null, api = null, $root = null;
+  var NS = ["Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"];
+
+  function h(tag, attrs) {
+    var e = document.createElement(tag);
+    for (var k in attrs || {}) {
+      var v = attrs[k]; if (v == null || v === false) continue;
+      if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+      else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (var i = 2; i < arguments.length; i++) add(e, arguments[i]);
+    return e;
+  }
+  function add(e, c) { if (c == null || c === false) return; if (Array.isArray(c)) c.forEach(function (x) { add(e, x); }); else e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); }
+
+  function tonoLabel(s) {
+    if (!s) return "Tono original";
+    var a = Math.abs(s), t = Math.floor(a / 2), half = a % 2, txt;
+    if (!t) txt = "Medio tono"; else txt = (t === 1 ? "1 tono" : t + " tonos") + (half ? " y medio" : "");
+    return txt + (s < 0 ? " menos" : " más");
+  }
+  function fileTono(s) { if (!s) return "tono original"; var t = Math.abs(s) / 2; return String(t).replace(".", ",") + (t === 1 ? " tono" : " tonos") + (s < 0 ? " menos" : " mas"); }
+  function fmtTime(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+  function noteName(m) { m = Math.round(m); return NS[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
+
+  // ------------------------------------------------------------ el trabajador
+  function run(msg, transfer) {
+    if (!worker) {
+      worker = new Worker("audio-worker.js?v=1");
+      worker.onmessage = function (ev) {
+        var d = ev.data || {}, w = waits[d.id]; if (!w) return;
+        if (d.type === "progress") { w.onProgress && w.onProgress(d); return; }
+        delete waits[d.id];
+        if (d.type === "error") w.ko(new Error(d.error)); else w.ok(d.result);
+      };
+      worker.onerror = function (e) { Object.keys(waits).forEach(function (k) { waits[k].ko(new Error("El procesador de audio ha fallado: " + (e.message || "error"))); delete waits[k]; }); worker = null; };
+    }
+    var id = ++seq;
+    return new Promise(function (ok, ko) { waits[id] = { ok: ok, ko: ko, onProgress: msg.onProgress }; delete msg.onProgress; msg.id = id; worker.postMessage(msg, transfer || []); });
+  }
+
+  // ------------------------------------------------------------ sonido
+  function ac() { if (!ctx) { var AC = window.AudioContext || window.webkitAudioContext; ctx = new AC(); } if (ctx.state === "suspended") ctx.resume(); return ctx; }
+  function stop() { if (playing) { try { playing.stop(); } catch (e) {} playing = null; } paint(); }
+  function buffer(L, R) { var c = ac(), b = c.createBuffer(2, L.length, SR); b.copyToChannel ? (b.copyToChannel(L, 0), b.copyToChannel(R || L, 1)) : (b.getChannelData(0).set(L), b.getChannelData(1).set(R || L)); return b; }
+  function play(key, tracks, notes) { // tracks: [[L,R,gain]], notes: [{t,d,m}]
+    stop(); var c = ac(), t0 = c.currentTime + 0.15, srcs = [], master = c.createGain(); master.gain.value = 0.9; master.connect(c.destination);
+    var len = 0;
+    (tracks || []).forEach(function (tr) {
+      var s = c.createBufferSource(), g = c.createGain(); s.buffer = buffer(tr[0], tr[1]); g.gain.value = tr[2] == null ? 1 : tr[2];
+      s.connect(g); g.connect(master); s.start(t0); srcs.push(s); len = Math.max(len, tr[0].length / SR);
+    });
+    (notes || []).forEach(function (n) { window.CORE.pianoNote(c, master, 440 * Math.pow(2, (n.m - 69) / 12), t0 + n.t, Math.max(0.12, n.d)); len = Math.max(len, n.t + n.d + 1); });
+    var timer = setTimeout(function () { if (playing && playing.key === key) { playing = null; paint(); } }, (len + 0.5) * 1000);
+    playing = { key: key, stop: function () { clearTimeout(timer); srcs.forEach(function (s) { try { s.stop(); } catch (e) {} }); try { master.disconnect(); } catch (e) {} } };
+    paint();
+  }
+  function wav(L, R) {
+    var n = L.length, buf = new ArrayBuffer(44 + n * 4), v = new DataView(buf), o = 0;
+    function str(s) { for (var i = 0; i < s.length; i++) v.setUint8(o++, s.charCodeAt(i)); }
+    function u32(x) { v.setUint32(o, x, true); o += 4; } function u16(x) { v.setUint16(o, x, true); o += 2; }
+    str("RIFF"); u32(36 + n * 4); str("WAVE"); str("fmt "); u32(16); u16(1); u16(2); u32(SR); u32(SR * 4); u16(4); u16(16); str("data"); u32(n * 4);
+    for (var i = 0; i < n; i++) { var a = Math.max(-1, Math.min(1, L[i])), b = Math.max(-1, Math.min(1, R[i])); v.setInt16(o, a * 32767, true); v.setInt16(o + 2, b * 32767, true); o += 4; }
+    return new Blob([buf], { type: "audio/wav" });
+  }
+  function download(name, L, R) {
+    var a = h("a", { href: URL.createObjectURL(wav(L, R)), download: name + ".wav" }); document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  }
+
+  // ------------------------------------------------------------ pasos
+  function pick(file) {
+    stop(); S.err = null;
+    S.file = { name: file.name }; S.title = file.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim(); S.orig = null; S.sep = null; S.shifted = null; S.mel = null; S.semis = 0;
+    S.busy = { msg: "Abriendo el audio…" }; paint();
+    file.arrayBuffer().then(function (ab) {
+      var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, oc = new OAC(2, SR, SR);
+      return new Promise(function (ok, ko) { var p = oc.decodeAudioData(ab, ok, function () { ko(new Error("No se puede leer este archivo de audio.")); }); if (p && p.then) p.then(ok, function () {}); });
+    }).then(function (b) {
+      var L = b.getChannelData(0).slice(), R = b.numberOfChannels > 1 ? b.getChannelData(1).slice() : L.slice();
+      S.orig = { L: L, R: R, dur: L.length / SR }; S.busy = null; paint();
+    }).catch(function (e) { S.busy = null; S.err = e.message; paint(); });
+  }
+  function separar() {
+    stop(); S.err = null; S.busy = { msg: "Preparando…" }; paint();
+    run({ type: "separar", L: S.orig.L.slice(), R: S.orig.R.slice(), onProgress: function (p) {
+      if (p.stage === "modelo") S.busy = { msg: "Bajando el separador (solo la primera vez)", sub: p.total ? Math.round(p.done / 1048576) + " de " + Math.round(p.total / 1048576) + " MB" : Math.round(p.done / 1048576) + " MB", frac: p.total ? p.done / p.total : null };
+      else S.busy = { msg: "Separando la voz de la música", sub: "Parte " + p.done + " de " + p.total + (p.eta != null && p.done ? " · quedan unos " + Math.max(1, Math.round(p.eta / 60)) + " min" : ""), frac: p.done / p.total };
+      paint();
+    } }).then(function (r) {
+      S.sep = { mL: r.musicL, mR: r.musicR, vL: r.vozL, vR: r.vozR }; S.shifted = null; S.semis = 0; S.busy = null; paint();
+    }).catch(function (e) { S.busy = null; S.err = e.message; paint(); });
+  }
+  function tono(semis) {
+    stop(); S.err = null; S.semis = semis; S.shifted = null;
+    if (!semis) { paint(); return; }
+    var chans = [S.orig.L, S.orig.R]; if (S.sep) chans = chans.concat([S.sep.mL, S.sep.mR, S.sep.vL, S.sep.vR]);
+    S.busy = { msg: "Cambiando el tono a «" + tonoLabel(semis).toLowerCase() + "»…" }; paint();
+    run({ type: "tono", semis: semis, chans: chans.map(function (c) { return c.slice(); }), onProgress: function (p) { S.busy.sub = "Pista " + (p.done + 1) + " de " + p.total; S.busy.frac = p.done / p.total; paint(); } })
+      .then(function (out) {
+        if (S.semis !== semis) return;
+        S.shifted = { L: out[0], R: out[1] }; if (out.length > 2) { S.shifted.mL = out[2]; S.shifted.mR = out[3]; S.shifted.vL = out[4]; S.shifted.vR = out[5]; }
+        S.busy = null; paint();
+      }).catch(function (e) { S.busy = null; S.err = e.message; paint(); });
+  }
+  function notas() {
+    stop(); S.err = null; S.busy = { msg: "Escuchando la voz y sacando las notas…" }; paint();
+    run({ type: "notas", vL: S.sep.vL, vR: S.sep.vR, mL: S.sep.mL, mR: S.sep.mR, sr: SR, onProgress: function (p) { S.busy.frac = p.done / p.total; paint(); } })
+      .then(function (r) { S.mel = r; S.busy = null; paint(); }).catch(function (e) { S.busy = null; S.err = e.message; paint(); });
+  }
+  function cur() { // pistas en el tono elegido
+    var sh = S.semis && S.shifted ? S.shifted : null, sep = S.sep;
+    return {
+      orig: sh ? [sh.L, sh.R] : [S.orig.L, S.orig.R],
+      music: sep ? (sh && sh.mL ? [sh.mL, sh.mR] : [sep.mL, sep.mR]) : null,
+      voz: sep ? (sh && sh.vL ? [sh.vL, sh.vR] : [sep.vL, sep.vR]) : null
+    };
+  }
+  function melNotes() { return S.mel ? S.mel.notes.map(function (n) { return { t: n.t, d: n.d, m: Math.round(n.m) + S.semis }; }) : []; }
+  function phrases() {
+    var ns = melNotes(), P = 60 / S.mel.bpm, out = [], line = null, lastEnd = -1e9;
+    ns.forEach(function (n) {
+      if (!line || n.t - lastEnd > 1.5 * P) { line = { t: n.t, notes: [] }; out.push(line); }
+      line.notes.push(n); lastEnd = n.t + n.d;
+    });
+    return out;
+  }
+  function guardar() {
+    var P = 60 / S.mel.bpm, ph = S.mel.phase, lines = [], lastE = -1;
+    phrases().forEach(function (fr) {
+      var units = [];
+      fr.notes.forEach(function (n) {
+        var pos = Math.round((n.t - ph) / P * 2) / 2, e = Math.max(pos + 0.5, Math.round((n.t + n.d - ph) / P * 2) / 2);
+        if (pos < lastE) pos = lastE; if (e <= pos) e = pos + 0.5; lastE = e;
+        units.push({ t: "·", n: [noteName(n.m)], pos: pos, e: e });
+      });
+      lines.push({ cues: [], units: units });
+    });
+    var title = (S.title || "Canción") + " · melodía" + (S.semis ? " (" + tonoLabel(S.semis).toLowerCase() + ")" : "");
+    var song = { title: title, ts: "4/4", tempo: Math.round(S.mel.bpm), page: "", general: ["Notas sacadas de la grabación: repasarlas con el audio"], sections: [{ label: "", lines: lines }] };
+    S.busy = { msg: "Guardando en el cancionero…" }; paint();
+    api.saveRow({ title: title, page: "", photos: [], song: song }).then(function (r) { S.busy = null; api.go("#/c/" + encodeURIComponent(r.id)); })
+      .catch(function (e) { S.busy = null; S.err = e.message; paint(); });
+  }
+
+  // ------------------------------------------------------------ pantalla
+  function btnPlay(key, label, tracks, notes) {
+    var on = playing && playing.key === key;
+    return h("button", { class: "btn small" + (on ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: on ? "■ Parar" : "▶ " + label, onclick: function () { if (on) stop(); else play(key, tracks, notes); } });
+  }
+  function trackRow(key, name, sub, ch) {
+    return h("li", { class: "au-track" },
+      h("div", {}, h("b", { text: name }), h("span", { text: sub })),
+      h("div", { class: "au-btns" }, btnPlay(key, "Escuchar", [[ch[0], ch[1]]]),
+        h("button", { class: "btn small ghost", type: "button", disabled: S.busy ? true : null, text: "Descargar", onclick: function () { download((S.title || "cancion") + " - " + name.toUpperCase() + " - " + fileTono(S.semis), ch[0], ch[1]); } })));
+  }
+  function paint() {
+    if (!$root || !/^#\/audio/.test(location.hash)) return;
+    var out = [h("h1", { style: "font-size:34px", text: "Desde un audio" }),
+      h("p", { class: "lede", text: "Sube la grabación de una canción. Se separa la voz de la música, se le cambia el tono y se sacan las notas de la voz para escucharlas con el piano. Se hace todo en este aparato, sin coste." })];
+    if (S.err) out.push(h("div", { class: "note err" }, h("p", { text: S.err })));
+    if (S.busy) {
+      var bar = h("div", { class: "au-bar" }, h("i", { style: "width:" + Math.round((S.busy.frac || 0) * 100) + "%" + (S.busy.frac == null ? ";animation:au-slide 1.4s linear infinite;width:30%" : "") }));
+      out.push(h("div", { class: "au-busy", role: "status" }, h("b", { text: S.busy.msg }), S.busy.sub ? h("span", { text: S.busy.sub }) : null, bar,
+        h("span", { class: "au-hint", text: "No cierres esta pantalla mientras trabaja." })));
+    }
+    // 1. canción
+    var inp = h("input", { type: "file", accept: "audio/*,.mp3,.m4a,.wav", onchange: function (e) { var f = e.target.files && e.target.files[0]; if (f) pick(f); } });
+    var c1 = h("section", { class: "au-card" }, h("h2", {}, h("span", { class: "au-n", text: "1" }), "La canción"),
+      h("label", { class: "btn primary au-pick" }, inp, S.file ? "Cambiar de audio" : "Elegir el audio (mp3)"),
+      S.file ? h("p", { class: "au-file" }, h("b", { text: S.file.name }), S.orig ? " · " + fmtTime(S.orig.dur) : "") : null);
+    if (S.orig) c1.append(h("div", { class: "field", style: "margin-top:12px" }, h("label", { for: "au-t", text: "Nombre de la canción" }),
+      h("input", { class: "input", id: "au-t", value: S.title, oninput: function (e) { S.title = e.target.value; } })));
+    out.push(c1);
+    if (S.orig) {
+      // 2. separar
+      var c2 = h("section", { class: "au-card" }, h("h2", {}, h("span", { class: "au-n", text: "2" }), "Voz y música por separado"));
+      if (!S.sep) c2.append(h("p", { class: "lede", text: "En un ordenador tarda unos minutos por canción; en el móvil, algo más. La primera vez se baja el separador (66 MB) y luego queda guardado." }),
+        h("button", { class: "btn primary", type: "button", disabled: S.busy ? true : null, text: "Separar la voz de la música", onclick: separar }));
+      // 3. tono
+      var sel = h("select", { class: "input au-sel", id: "au-tono", disabled: S.busy ? true : null, onchange: function (e) { tono(+e.target.value); } });
+      for (var s = 6; s >= -6; s--) sel.append(h("option", { value: s, text: tonoLabel(s), selected: s === S.semis ? true : null }));
+      var t = cur(), tl = tonoLabel(S.semis).toLowerCase();
+      var tracks = h("ul", { class: "au-tracks" }, trackRow("o", "Original", tl, t.orig),
+        t.music ? trackRow("m", "Sin voz", "solo la música · " + tl, t.music) : null,
+        t.voz ? trackRow("v", "Solo voz", "sin la música · " + tl, t.voz) : null);
+      out.push(c2);
+      c2.append(h("div", { class: "field au-tono" }, h("label", { for: "au-tono", text: "Tono" }), sel), tracks);
+      // 4. notas
+      if (S.sep) {
+        var c4 = h("section", { class: "au-card" }, h("h2", {}, h("span", { class: "au-n", text: "3" }), "Las notas de la melodía"));
+        if (!S.mel) c4.append(h("p", { class: "lede", text: "Se escucha la voz sola y se apunta cada nota que canta. Sale una aproximación: conviene oírla con el piano para ver si está bien." }),
+          h("button", { class: "btn primary", type: "button", disabled: S.busy ? true : null, text: "Sacar las notas", onclick: notas }));
+        else {
+          var ns = melNotes(), fr = phrases();
+          c4.append(h("p", { class: "lede", text: ns.length + " notas en " + fr.length + " frases · negra = " + Math.round(S.mel.bpm) + " · " + tl }),
+            h("div", { class: "au-btns au-check" },
+              btnPlay("p", "Piano solo", null, ns),
+              t.music ? btnPlay("pm", "Piano con la música", [[t.music[0], t.music[1], 0.8]], ns) : null,
+              t.voz ? btnPlay("pv", "Piano con la voz", [[t.voz[0], t.voz[1], 0.9]], ns) : null),
+            h("ol", { class: "au-phr" }, fr.map(function (f) {
+              return h("li", {}, h("time", { text: fmtTime(f.t) }), h("span", { text: f.notes.map(function (n) { return noteName(n.m).replace(/\d+$/, ""); }).join(" ") }));
+            })),
+            h("div", { class: "au-btns" }, h("button", { class: "btn primary", type: "button", disabled: S.busy ? true : null, text: "Guardar en el cancionero", onclick: guardar }),
+              h("button", { class: "btn small ghost", type: "button", disabled: S.busy ? true : null, text: "Sacarlas otra vez", onclick: notas })));
+        }
+        out.push(c4);
+      }
+    }
+    $root.replaceChildren(h("div", { class: "wrap au" }, out));
+  }
+
+  window.AUDIO_VIEW = function (view, helpers) { api = helpers; $root = view; paint(); };
+  window.AUDIO_STOP = stop;
+})();
