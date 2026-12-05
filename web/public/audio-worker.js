@@ -89,7 +89,7 @@ function istftChunk(sRe, sIm) {
   return res;
 }
 
-var session = null, ortLoaded = false;
+var session = null, ortLoaded = false, modelBuf = null, sessionEp = "";
 function cachedFetch(url, onProgress) {
   var cacheP = (self.caches ? caches.open("cdp-modelos") : Promise.resolve(null)).catch(function () { return null; });
   return cacheP.then(function (cache) {
@@ -121,10 +121,23 @@ function loadSession(post) {
   }
   return cachedFetch(MODEL_URL, function (got, total) { post({ type: "progress", stage: "modelo", done: got, total: total }); })
     .then(function (buf) {
-      var tryEp = function (eps) { return ort.InferenceSession.create(buf, { executionProviders: eps, graphOptimizationLevel: "all" }); };
+      modelBuf = buf;
       var hasGpu = !!(self.navigator && navigator.gpu);
-      return (hasGpu ? tryEp(["webgpu"]).catch(function () { return tryEp(["wasm"]); }) : tryEp(["wasm"]));
-    }).then(function (s) { session = s; return s; });
+      return (hasGpu ? makeSession("webgpu").catch(function () { return makeSession("wasm"); }) : makeSession("wasm"));
+    });
+}
+function makeSession(ep) {
+  return ort.InferenceSession.create(modelBuf, { executionProviders: [ep], graphOptimizationLevel: "all" }).then(function (s) { session = s; sessionEp = ep; return s; });
+}
+// si la tarjeta gráfica se queda colgada (pasa con la pestaña en segundo plano), se sigue con el procesador
+function runChunk(feeds) {
+  if (sessionEp !== "webgpu") return session.run(feeds);
+  var timer;
+  var to = new Promise(function (ok, ko) { timer = setTimeout(function () { ko(new Error("gpu-timeout")); }, 60000); });
+  return Promise.race([session.run(feeds), to]).then(function (r) { clearTimeout(timer); return r; }, function (e) {
+    clearTimeout(timer);
+    return makeSession("wasm").then(function (s) { return s.run(feeds); });
+  });
 }
 
 function separate(L, R, post) {
@@ -140,9 +153,9 @@ function separate(L, R, post) {
       var s = starts[idx];
       stftChunk(mL.subarray(s, s + CHUNK), input.subarray(0, size), input.subarray(size, 2 * size));
       stftChunk(mR.subarray(s, s + CHUNK), input.subarray(2 * size, 3 * size), input.subarray(3 * size, 4 * size));
-      var feeds = {}; feeds[sess.inputNames[0]] = new ort.Tensor("float32", input, [1, 4, DIM_F, DIM_T]);
-      return sess.run(feeds).then(function (res) {
-        var y = res[sess.outputNames[0]].data;
+      var feeds = {}; feeds[session.inputNames[0]] = new ort.Tensor("float32", input, [1, 4, DIM_F, DIM_T]);
+      return runChunk(feeds).then(function (res) {
+        var y = res[session.outputNames[0]].data;
         var cL = istftChunk(y.subarray(0, size), y.subarray(size, 2 * size)), cR = istftChunk(y.subarray(2 * size, 3 * size), y.subarray(3 * size, 4 * size));
         outL.set(cL.subarray(TRIM, CHUNK - TRIM), idx * GEN); outR.set(cR.subarray(TRIM, CHUNK - TRIM), idx * GEN);
         idx++;
