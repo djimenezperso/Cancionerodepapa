@@ -1717,5 +1717,15 @@
    }
   ]
  },
- "updatedAt": "2026-12-05T18:55:41"
+ "updatedAt": "2026-12-05T18:55:41",
+ "audio": {
+  "bpm": 89.1,
+  "offset": 0.25,
+  "semis": -3,
+  "tracks": {
+   "orig": "songs/audio/storm-in-my-heart-15-orig.mp3",
+   "music": "songs/audio/storm-in-my-heart-15-music.mp3",
+   "voz": "songs/audio/storm-in-my-heart-15-voz.mp3"
+  }
+ }
 }
