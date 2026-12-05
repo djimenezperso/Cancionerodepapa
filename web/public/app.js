@@ -1,7 +1,7 @@
 /* Cancionero de Papá — página principal (repertorio, nueva canción y vista de cada canción). */
 (function () {
   "use strict";
-  var VERSION = "5-dic-audio-4";
+  var VERSION = "5-dic-audio-5";
   var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2";
   var $view = document.getElementById("view"), $marquee = document.getElementById("marquee"), $toast = document.getElementById("toast");
   var state = { songs: null, loading: false, review: null, busy: null, error: null, files: [], q: "" };
@@ -124,7 +124,7 @@
     }
     document.body.classList.toggle("on-song", parts[0] === "c");
     if (parts[0] !== "audio" && window.AUDIO_STOP) window.AUDIO_STOP();
-    if (parts[0] === "audio") return window.AUDIO_VIEW($view, { saveRow: saveRow, go: go, toast: toast });
+    if (parts[0] === "audio") return window.AUDIO_VIEW($view, { saveRow: saveRow, go: go, toast: toast, api: api });
     if (parts[0] === "nueva") return nueva();
     if (parts[0] === "c" && parts[1]) return cancion(decodeURIComponent(parts[1]));
     repertorio();
@@ -314,6 +314,8 @@
       h("h1", { text: row.title || "Sin título" }),
       hasPhotos && row.song ? h("button", { class: "btn small" + (compare ? " on" : ""), "aria-pressed": compare ? "true" : "false",
         text: compare ? "Ocultar la hoja entera" : "Ver la hoja entera", onclick: function () { prefs.compare = !compare; store(PREF, prefs); cancion(id); } }) : null,
+      row.audio && row.song ? h("button", { class: "btn small" + (state.cmp === id ? " on" : ""), text: state.cmp === id ? "Cerrar comparar" : "Comparar con el audio",
+        onclick: function () { state.cmp = state.cmp === id ? null : id; if (!state.cmp && window.AUDIO_STOP) window.AUDIO_STOP(); cancion(id); } }) : null,
       h("div", { class: "menu" }, h("button", { class: "btn small", "aria-haspopup": "true", text: "Más", onclick: function () { menuOpen = !menuOpen; pop.hidden = !menuOpen; } }), pop));
     var out = [bar];
     if (state.busy) out.push(busy(state.busy.msg, state.busy.sub));
@@ -344,6 +346,7 @@
       stage.prepend(h("div", { class: "note" }, h("p", { text: "Esta hoja aún no está pasada a limpio." }),
         h("p", {}, h("button", { class: "btn primary", style: "margin-top:8px", text: "Pasar a limpio con la IA", onclick: function () { reread(row); } }))));
     }
+    if (row.audio && row.song && state.cmp === id && window.AUDIO_SONG) { var cmpBox = h("div", { class: "song-cmp" }); out.push(cmpBox); window.AUDIO_SONG(cmpBox, row, api); }
     out.push(stage);
     $view.replaceChildren(h("div", {}, out));
     state.readError = null;
@@ -392,7 +395,7 @@
     }).then(function (res) {
       var prev = row.song, wasNew = state.review && state.review.id === id ? state.review.isNew : false;
       var keepPrev = state.review && state.review.id === id ? state.review.prev : prev;
-      return saveRow({ id: id, title: res.song.title, page: res.song.page || row.page || "", photos: row.photos, song: res.song }, true).then(function () {
+      return saveRow({ id: id, title: res.song.title, page: res.song.page || row.page || "", photos: row.photos, song: res.song, audio: row.audio }, true).then(function () {
         state.review = { id: id, doubts: res.doubts, isNew: wasNew, prev: keepPrev };
       });
     }).catch(function (e) { state.readError = e.message; }).then(function () { setBusy(null); });
@@ -400,13 +403,13 @@
   function rhythm(row) {
     setBusy("La IA está proponiendo el ritmo…", "Unos segundos.");
     api("rhythm", { method: "POST", body: { song: row.song } }).then(function (res) {
-      return saveRow({ id: row.id, title: row.title, page: row.page, photos: row.photos, song: res.song }, true);
+      return saveRow({ id: row.id, title: row.title, page: row.page, photos: row.photos, song: res.song, audio: row.audio }, true);
     }).then(function () { toast("Ritmo nuevo guardado"); }).catch(function (e) { state.readError = e.message; }).then(function () { setBusy(null); });
   }
   function discard(row, rev) {
     if (rev.isNew) return remove(row);
     state.review = null;
-    saveRow({ id: row.id, title: (rev.prev && rev.prev.title) || row.title, page: row.page, photos: row.photos, song: rev.prev || null }, true)
+    saveRow({ id: row.id, title: (rev.prev && rev.prev.title) || row.title, page: row.page, photos: row.photos, song: rev.prev || null, audio: row.audio }, true)
       .then(function () { toast("Se ha dejado como estaba"); route(); }).catch(function (x) { toast(x.message, true); });
   }
   function remove(row) {

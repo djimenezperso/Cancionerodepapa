@@ -5,6 +5,7 @@
   "use strict";
   var SR = 44100;
   var S = window.AUDIO_STATE = window.AUDIO_STATE || { pos: 0, file: null, title: "", orig: null, sep: null, semis: 0, shifted: null, mel: null, busy: null, err: null };
+  var CUR = S, repaint = function () { paint(); };
   var worker = null, seq = 0, waits = {}, ctx = null, playing = null, api = null, $root = null;
   var NS = ["Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"];
 
@@ -48,7 +49,7 @@
 
   // ------------------------------------------------------------ sonido
   function ac() { if (!ctx) { var AC = window.AudioContext || window.webkitAudioContext; ctx = new AC(); } if (ctx.state === "suspended") ctx.resume(); return ctx; }
-  function stop() { if (playing) { try { playing.stop(); } catch (e) {} playing = null; } paint(); }
+  function stop() { if (playing) { try { playing.stop(); } catch (e) {} playing = null; } repaint(); }
   function buffer(L, R) { var c = ac(), b = c.createBuffer(2, L.length, SR); b.copyToChannel ? (b.copyToChannel(L, 0), b.copyToChannel(R || L, 1)) : (b.getChannelData(0).set(L), b.getChannelData(1).set(R || L)); return b; }
   // tracks: [[L,R,gain]] · notes: [{t,d,m}] · o.from: segundo de inicio · o.ab: canción y piano a la vez, oyendo uno u otro
   function play(key, tracks, notes, o) {
@@ -68,27 +69,27 @@
       window.CORE.pianoNote(c, gP, 440 * Math.pow(2, (n.m - 69) / 12), t0 + st, Math.max(0.12, n.d - Math.max(0, from - n.t)));
       len = Math.max(len, n.t + n.d + 1);
     });
-    var timer = setTimeout(function () { if (playing && playing.key === key) { playing = null; paint(); } }, (len - from + 0.5) * 1000);
+    var timer = setTimeout(function () { if (playing && playing.key === key) { playing = null; repaint(); } }, (len - from + 0.5) * 1000);
     playing = { key: key, ab: !!o.ab, split: !!o.split, sides: (tracks && tracks.length ? "c" : "") + (notes && notes.length ? "p" : ""), side: "cancion", gS: gS, gP: gP, ctx: c, t0: t0, from: from, len: len,
       stop: function () { clearTimeout(timer); srcs.forEach(function (s) { try { s.stop(); } catch (e) {} }); try { master.disconnect(); } catch (e) {} } };
     if (o.ab) { gP.gain.value = 0; gS.gain.value = 1; }
-    paint(); tick();
+    repaint(); tick();
   }
   function now() { return playing ? Math.max(playing.from, playing.from + playing.ctx.currentTime - playing.t0) : null; }
   function tick() { // reloj y barra mientras suena
     if (!playing) return;
     var t = now(), el = document.getElementById("au-now"), sl = document.getElementById("au-pos");
-    if (el) el.textContent = fmtTime(t) + " / " + fmtTime(S.orig ? S.orig.dur : playing.len);
+    if (el) el.textContent = fmtTime(t) + " / " + fmtTime(CUR.dur || playing.len);
     ["c", "p"].forEach(function (k) { var ck = document.getElementById("au-now-" + k); if (ck && playing.sides.indexOf(k) >= 0) ck.textContent = fmtTime(t); });
     if (sl && !sl.matches(":active")) sl.value = Math.floor(t);
-    S.pos = Math.floor(t);
+    CUR.pos = Math.floor(t);
     requestAnimationFrame(tick);
   }
   function swap() { // cambia lo que se oye sin parar: canción ⇄ piano
     if (!playing || !playing.ab) return;
     var c = playing.ctx, t = c.currentTime, toPiano = playing.side === "cancion";
     playing.gS.gain.setTargetAtTime(toPiano ? 0 : 1, t, 0.03); playing.gP.gain.setTargetAtTime(toPiano ? 1 : 0, t, 0.03);
-    playing.side = toPiano ? "piano" : "cancion"; paint();
+    playing.side = toPiano ? "piano" : "cancion"; repaint();
   }
   function wav(L, R) {
     var n = L.length, buf = new ArrayBuffer(44 + n * 4), v = new DataView(buf), o = 0;
@@ -113,7 +114,7 @@
       return new Promise(function (ok, ko) { var p = oc.decodeAudioData(ab, ok, function () { ko(new Error("No se puede leer este archivo de audio.")); }); if (p && p.then) p.then(ok, function () {}); });
     }).then(function (b) {
       var L = b.getChannelData(0).slice(), R = b.numberOfChannels > 1 ? b.getChannelData(1).slice() : L.slice();
-      S.orig = { L: L, R: R, dur: L.length / SR }; S.busy = null; paint();
+      S.orig = { L: L, R: R, dur: L.length / SR }; S.dur = S.orig.dur; S.busy = null; paint();
     }).catch(function (e) { S.busy = null; S.err = e.message; paint(); });
   }
   function separar() {
@@ -173,15 +174,28 @@
     });
     var title = (S.title || "Canción") + " · melodía" + (S.semis ? " (" + tonoLabel(S.semis).toLowerCase() + ")" : "");
     var song = { title: title, ts: "4/4", tempo: Math.round(S.mel.bpm), page: "", general: ["Notas sacadas de la grabación: repasarlas con el audio"], sections: [{ label: "", lines: lines }] };
-    S.busy = { msg: "Guardando en el cancionero…" }; paint();
-    api.saveRow({ title: title, page: "", photos: [], song: song }).then(function (r) { S.busy = null; api.go("#/c/" + encodeURIComponent(r.id)); })
-      .catch(function (e) { S.busy = null; S.err = e.message; paint(); });
+    var t = cur(), kinds = [["orig", t.orig], ["music", t.music], ["voz", t.voz]].filter(function (x) { return x[1]; }), paths = {}, i = 0;
+    S.busy = { msg: "Guardando los audios con la canción…", sub: "", frac: 0 }; paint();
+    function next() {
+      if (i >= kinds.length) return Promise.resolve();
+      var k = kinds[i];
+      S.busy.sub = "Pista " + (i + 1) + " de " + kinds.length + " · preparando el mp3"; S.busy.frac = i / kinds.length; paint();
+      return toMp3(k[1][0], k[1][1]).then(function (b64) {
+        S.busy.sub = "Pista " + (i + 1) + " de " + kinds.length + " · subiendo"; paint();
+        return api.api("audio", { method: "POST", body: { data: b64, base: S.title || "cancion", kind: k[0] } });
+      }).then(function (r) { paths[k[0]] = r.path; i++; return next(); });
+    }
+    next().then(function () {
+      S.busy = { msg: "Guardando en el cancionero…" }; paint();
+      return api.saveRow({ title: title, page: "", photos: [], song: song, audio: { bpm: S.mel.bpm, offset: S.mel.phase, semis: S.semis, tracks: paths } });
+    }).then(function (r) { S.busy = null; api.go("#/c/" + encodeURIComponent(r.id)); })
+      .catch(function (e) { S.busy = null; S.err = "No se ha podido guardar: " + e.message; paint(); });
   }
 
   // ------------------------------------------------------------ pantalla
   function btnPlay(key, label, tracks, notes) {
     var on = playing && playing.key === key;
-    return h("button", { class: "btn small" + (on ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: on ? "■ Parar" : "▶ " + label, onclick: function () { if (on) stop(); else { play(key, tracks, notes, { from: S.pos || 0 }); playing.cfg = { tracks: tracks, notes: notes }; } } });
+    return h("button", { class: "btn small" + (on ? " on" : ""), type: "button", disabled: CUR.busy ? true : null, text: on ? "■ Parar" : "▶ " + label, onclick: function () { if (on) stop(); else { play(key, tracks, notes, { from: CUR.pos || 0 }); playing.cfg = { tracks: tracks, notes: notes }; } } });
   }
   function trackRow(key, name, sub, ch) {
     return h("li", { class: "au-track" },
@@ -190,44 +204,44 @@
         h("button", { class: "btn small ghost", type: "button", disabled: S.busy ? true : null, text: "Descargar", onclick: function () { download((S.title || "cancion") + " - " + name.toUpperCase() + " - " + fileTono(S.semis), ch[0], ch[1]); } })));
   }
   function goTo(sec) {
-    S.pos = sec;
+    CUR.pos = sec;
     if (playing) { var k = playing.key, ab = playing.ab, sp = playing.split, side = playing.side; var cfg = playing.cfg; play(k, cfg.tracks, cfg.notes, { from: sec, ab: ab, split: sp }); playing.cfg = cfg; if (ab && side === "piano") swap(); }
-    else paint();
+    else repaint();
   }
-  function compare(t, ns) {
-    var dur = S.orig.dur, src = S.cmpSrc || "orig";
+  function compare(t, ns, label) {
+    var dur = CUR.dur, src = CUR.cmpSrc || "orig";
     var pick = { orig: t.orig, music: t.music, voz: t.voz }[src] || t.orig, song = [[pick[0], pick[1], 0.9]];
     var on = playing && playing.key === "ab", side = on ? playing.side : null, both = playing && playing.key === "lr";
-    function start(key, tracks, notes, o) { o = o || {}; o.from = S.pos || 0; play(key, tracks, notes, o); playing.cfg = { tracks: tracks, notes: notes }; }
-    function clock(k) { var act = playing && playing.sides && playing.sides.indexOf(k) >= 0; return h("span", { id: "au-now-" + k, class: "au-clock" + (act ? " live" : ""), text: fmtTime(act ? now() : S.pos || 0) }); }
-    var sl = h("input", { type: "range", id: "au-pos", class: "au-range", min: 0, max: Math.floor(dur), step: 1, value: S.pos || 0, "aria-label": "Momento de la canción",
-      oninput: function (e) { var v = +e.target.value; S.pos = v; document.getElementById("au-now").textContent = fmtTime(v) + " / " + fmtTime(dur); ["c", "p"].forEach(function (k) { var x = document.getElementById("au-now-" + k); if (x && !(playing && playing.sides.indexOf(k) >= 0)) x.textContent = fmtTime(v); }); },
+    function start(key, tracks, notes, o) { o = o || {}; o.from = CUR.pos || 0; play(key, tracks, notes, o); playing.cfg = { tracks: tracks, notes: notes }; }
+    function clock(k) { var act = playing && playing.sides && playing.sides.indexOf(k) >= 0; return h("span", { id: "au-now-" + k, class: "au-clock" + (act ? " live" : ""), text: fmtTime(act ? now() : CUR.pos || 0) }); }
+    var sl = h("input", { type: "range", id: "au-pos", class: "au-range", min: 0, max: Math.floor(dur), step: 1, value: CUR.pos || 0, "aria-label": "Momento de la canción",
+      oninput: function (e) { var v = +e.target.value; CUR.pos = v; document.getElementById("au-now").textContent = fmtTime(v) + " / " + fmtTime(dur); ["c", "p"].forEach(function (k) { var x = document.getElementById("au-now-" + k); if (x && !(playing && playing.sides.indexOf(k) >= 0)) x.textContent = fmtTime(v); }); },
       onchange: function (e) { goTo(+e.target.value); } });
-    var srcSel = h("select", { class: "input au-sel", "aria-label": "Qué versión de la canción", onchange: function (e) { S.cmpSrc = e.target.value; stop(); } },
+    var srcSel = h("select", { class: "input au-sel", "aria-label": "Qué versión de la canción", onchange: function (e) { CUR.cmpSrc = e.target.value; stop(); } },
       [["orig", "Original"], ["music", "Sin voz"], ["voz", "Solo voz"]].filter(function (x) { return x[0] === "orig" || t[x[0]]; }).map(function (x) { return h("option", { value: x[0], text: x[1], selected: x[0] === src ? true : null }); }));
     var cOn = playing && playing.key === "c", pOn = playing && playing.key === "pi";
     return h("div", { class: "au-cmp" },
-      h("div", { class: "au-cmp-head" }, h("b", { text: "Comparar canción y piano" }), h("span", { id: "au-now", class: "au-clock", text: fmtTime(playing ? now() : S.pos || 0) + " / " + fmtTime(dur) })),
+      h("div", { class: "au-cmp-head" }, h("b", { text: "Comparar canción y piano" }), h("span", { id: "au-now", class: "au-clock", text: fmtTime(playing ? now() : CUR.pos || 0) + " / " + fmtTime(dur) })),
       sl,
       h("div", { class: "au-btns" },
-        h("button", { class: "btn small", type: "button", text: "−5 s", onclick: function () { goTo(Math.max(0, (playing ? Math.floor(now()) : S.pos || 0) - 5)); } }),
-        h("button", { class: "btn small", type: "button", text: "+5 s", onclick: function () { goTo(Math.min(Math.floor(dur), (playing ? Math.floor(now()) : S.pos || 0) + 5)); } })),
+        h("button", { class: "btn small", type: "button", text: "−5 s", onclick: function () { goTo(Math.max(0, (playing ? Math.floor(now()) : CUR.pos || 0) - 5)); } }),
+        h("button", { class: "btn small", type: "button", text: "+5 s", onclick: function () { goTo(Math.min(Math.floor(dur), (playing ? Math.floor(now()) : CUR.pos || 0) + 5)); } })),
       h("div", { class: "au-cmp-grid" },
         h("div", { class: "au-side" },
           h("div", { class: "au-side-top" }, h("b", { text: "Canción" }), h("small", { text: "izquierda" })), clock("c"), srcSel,
-          h("button", { class: "btn" + (cOn ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: cOn ? "■ Parar" : "▶ Desde aquí",
+          h("button", { class: "btn" + (cOn ? " on" : ""), type: "button", disabled: CUR.busy ? true : null, text: cOn ? "■ Parar" : "▶ Desde aquí",
             onclick: function () { if (cOn) stop(); else start("c", song, null); } })),
         h("div", { class: "au-side" },
           h("div", { class: "au-side-top" }, h("b", { text: "Piano" }), h("small", { text: "derecha" })), clock("p"),
-          h("div", { class: "au-sel au-ph", text: ns.length + " notas · " + tonoLabel(S.semis).toLowerCase() }),
-          h("button", { class: "btn" + (pOn ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: pOn ? "■ Parar" : "▶ Desde aquí",
+          h("div", { class: "au-sel au-ph", text: ns.length + " notas" + (label ? " · " + label : "") }),
+          h("button", { class: "btn" + (pOn ? " on" : ""), type: "button", disabled: CUR.busy ? true : null, text: pOn ? "■ Parar" : "▶ Desde aquí",
             onclick: function () { if (pOn) stop(); else start("pi", null, ns); } }))),
-      h("button", { class: "btn primary au-wide" + (both ? " on" : ""), type: "button", disabled: S.busy ? true : null,
+      h("button", { class: "btn primary au-wide" + (both ? " on" : ""), type: "button", disabled: CUR.busy ? true : null,
         text: both ? "■ Parar las dos" : "▶ Las dos a la vez: canción por la izquierda, piano por la derecha",
         onclick: function () { if (both) stop(); else start("lr", song, ns, { split: true }); } }),
       h("div", { class: "au-ab" },
         on ? h("button", { class: "btn au-swap", type: "button", onclick: swap }, "Ahora suena: ", h("b", { text: side === "piano" ? "el piano" : "la canción" }), h("small", { text: "Toca para cambiar sin parar" }))
-          : h("button", { class: "btn", type: "button", disabled: S.busy ? true : null, text: "▶ Alternar: oír una u otra en el mismo segundo", onclick: function () { start("ab", song, ns, { ab: true }); } }),
+          : h("button", { class: "btn", type: "button", disabled: CUR.busy ? true : null, text: "▶ Alternar: oír una u otra en el mismo segundo", onclick: function () { start("ab", song, ns, { ab: true }); } }),
         on ? h("button", { class: "btn small", type: "button", text: "■ Parar", onclick: stop }) : null),
       h("p", { class: "au-hint", text: "Las dos van siempre al mismo segundo. Con auriculares, «las dos a la vez» pone la canción en un oído y el piano en el otro." }));
   }
@@ -275,7 +289,7 @@
               btnPlay("p", "Piano solo", null, ns),
               t.music ? btnPlay("pm", "Piano con la música", [[t.music[0], t.music[1], 0.8]], ns) : null,
               t.voz ? btnPlay("pv", "Piano con la voz", [[t.voz[0], t.voz[1], 0.9]], ns) : null),
-            compare(t, ns),
+            compare(t, ns, tl),
             h("p", { class: "lede", text: "Toca una frase para ir a ese momento." }),
             h("ol", { class: "au-phr" }, fr.map(function (f) {
               var here = S.pos >= Math.floor(f.t) - 1 && S.pos < Math.floor(f.t) + 1;
@@ -291,6 +305,77 @@
     $root.replaceChildren(h("div", { class: "wrap au" }, out));
   }
 
-  window.AUDIO_VIEW = function (view, helpers) { api = helpers; $root = view; paint(); };
+  // ------------------------------------------------------------ mp3 (lamejs) para guardar los audios
+  var lameP = null;
+  function lame() {
+    if (window.lamejs) return Promise.resolve(window.lamejs);
+    if (!lameP) lameP = new Promise(function (ok, ko) { var sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"; sc.onload = function () { ok(window.lamejs); }; sc.onerror = function () { lameP = null; ko(new Error("No se ha podido cargar el compresor de mp3.")); }; document.head.appendChild(sc); });
+    return lameP;
+  }
+  function toMp3(L, R) {
+    return lame().then(function (lj) {
+      return new Promise(function (ok) {
+        var dur = L.length / SR, kbps = Math.max(48, Math.min(128, Math.floor(3.1e6 * 8 / 1000 / dur / 16) * 16));
+        var enc = new lj.Mp3Encoder(2, SR, kbps), out = [], B = 1152 * 20, i = 0;
+        var l16 = new Int16Array(B), r16 = new Int16Array(B);
+        function step() {
+          var t0 = Date.now();
+          while (i < L.length && Date.now() - t0 < 40) {
+            var n = Math.min(B, L.length - i);
+            for (var k = 0; k < n; k++) { var a = Math.max(-1, Math.min(1, L[i + k])), b = Math.max(-1, Math.min(1, R[i + k])); l16[k] = a * 32767; r16[k] = b * 32767; }
+            var buf = enc.encodeBuffer(l16.subarray(0, n), r16.subarray(0, n)); if (buf.length) out.push(new Uint8Array(buf)); i += n;
+          }
+          if (i < L.length) { setTimeout(step, 0); return; }
+          var end = enc.flush(); if (end.length) out.push(new Uint8Array(end));
+          var blob = new Blob(out, { type: "audio/mpeg" }), fr = new FileReader();
+          fr.onload = function () { ok(String(fr.result).split(",")[1]); }; fr.readAsDataURL(blob);
+        }
+        step();
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ comparar dentro de una canción guardada
+  var songCache = {};
+  window.AUDIO_SONG = function (box, row, apiFn) {
+    var st = songCache[row.id] = songCache[row.id] || { pos: 0, cmpSrc: "orig", busy: { msg: "Cargando los audios de la canción…" }, t: null, ns: null, dur: 0, err: null, loading: false };
+    CUR = st;
+    function draw() {
+      if (!document.body.contains(box)) return;
+      var a = row.audio, label = a.semis ? tonoLabel(a.semis).toLowerCase() : "";
+      var kids = [];
+      if (st.err) kids.push(h("div", { class: "note err" }, h("p", { text: st.err })));
+      if (st.busy && !st.t) kids.push(h("div", { class: "au-busy", role: "status" }, h("b", { text: st.busy.msg }), st.busy.sub ? h("span", { text: st.busy.sub }) : null));
+      if (st.t) kids.push(compare(st.t, st.ns, label));
+      box.replaceChildren(h("div", { class: "au" }, kids));
+    }
+    repaint = draw;
+    // notas de la partitura, en segundos de la grabación
+    var a = row.audio, spb = 60 / (a.bpm || row.song.tempo || 80), tl = window.CORE.timeline(row.song), ns = [];
+    tl.items.forEach(function (it) {
+      var ps = (it.notes || []).map(function (n) { return window.CORE.parseNote(n); }).filter(Boolean); if (!ps.length) return;
+      var d = (it.end - it.start) / ps.length;
+      ps.forEach(function (p, ix) { ns.push({ t: (a.offset || 0) + (it.start + ix * d) * spb, d: d * spb * 0.95, m: p.midi }); });
+    });
+    st.ns = ns;
+    draw();
+    if (st.t || st.loading) return;
+    st.loading = true;
+    apiFn("audio").then(function (cfg) {
+      var keys = Object.keys(a.tracks), done = 0;
+      return Promise.all(keys.map(function (k) {
+        return fetch(cfg.base + a.tracks[k]).then(function (r) { if (!r.ok) throw new Error("No se encuentra el audio (" + r.status + ")."); return r.arrayBuffer(); })
+          .then(function (ab) { var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, oc = new OAC(2, SR, SR); return new Promise(function (ok, ko) { var pr = oc.decodeAudioData(ab, ok, function () { ko(new Error("No se puede leer el audio guardado.")); }); if (pr && pr.then) pr.then(ok, function () {}); }); })
+          .then(function (b) { done++; st.busy.sub = done + " de " + keys.length; if (CUR === st) draw(); return [k, b]; });
+      }));
+    }).then(function (list) {
+      var t = { orig: null, music: null, voz: null }, dur = 0;
+      list.forEach(function (x) { var b = x[1], L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L; t[x[0]] = [L, R]; dur = Math.max(dur, b.duration); });
+      if (!t.orig) t.orig = t.music || t.voz;
+      st.t = t; st.dur = dur; st.busy = null; st.loading = false; if (CUR === st) draw();
+    }).catch(function (e) { st.loading = false; st.busy = null; st.err = e.message; if (CUR === st) draw(); });
+  };
+
+  window.AUDIO_VIEW = function (view, helpers) { api = helpers; $root = view; CUR = S; repaint = function () { paint(); }; paint(); };
   window.AUDIO_STOP = stop;
 })();

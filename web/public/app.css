@@ -240,3 +240,5 @@ textarea.input{min-height:180px;resize:vertical;line-height:1.5}
 .au-wide{width:100%;white-space:normal;text-align:center}
 .au-wide.on{background:var(--ivory);color:var(--night)}
 @media (max-width:520px){.au-cmp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.au-side .au-clock{font-size:26px}}
+.song-cmp{margin:0 0 14px}
+.song-cmp .au-cmp{background:var(--night-2);margin:0}
