@@ -116,14 +116,14 @@ function cachedFetch(url, onProgress) {
 function loadSession(post) {
   if (session) return Promise.resolve(session);
   if (!ortLoaded) {
-    importScripts(ORT_URL + "ort.webgpu.min.js"); ortLoaded = true;
-    ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = 1;
+    importScripts(ORT_URL + "ort.wasm.min.js"); ortLoaded = true;
+    ort.env.wasm.wasmPaths = ORT_URL; ort.env.wasm.numThreads = 1; ort.env.wasm.simd = true;
   }
   return cachedFetch(MODEL_URL, function (got, total) { post({ type: "progress", stage: "modelo", done: got, total: total }); })
     .then(function (buf) {
       modelBuf = buf;
-      var hasGpu = !!(self.navigator && navigator.gpu);
-      return (hasGpu ? makeSession("webgpu").catch(function () { return makeSession("wasm"); }) : makeSession("wasm"));
+      // la tarjeta gráfica se cuelga con la pestaña en segundo plano: se usa siempre el procesador
+      return makeSession("wasm");
     });
 }
 function makeSession(ep) {

@@ -33,7 +33,7 @@
   // ------------------------------------------------------------ el trabajador
   function run(msg, transfer) {
     if (!worker) {
-      worker = new Worker("audio-worker.js?v=2");
+      worker = new Worker("audio-worker.js?v=3");
       worker.onmessage = function (ev) {
         var d = ev.data || {}, w = waits[d.id]; if (!w) return;
         if (d.type === "progress") { w.onProgress && w.onProgress(d); return; }
