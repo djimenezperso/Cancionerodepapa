@@ -54,7 +54,9 @@
   function play(key, tracks, notes, o) {
     o = o || {}; stop();
     var c = ac(), from = Math.max(0, o.from || 0), t0 = c.currentTime + 0.15, srcs = [], master = c.createGain(), gS = c.createGain(), gP = c.createGain();
-    master.gain.value = 0.9; master.connect(c.destination); gS.connect(master); gP.connect(master);
+    master.gain.value = 0.9; master.connect(c.destination);
+    if (o.split && c.createStereoPanner) { var pS = c.createStereoPanner(), pP = c.createStereoPanner(); pS.pan.value = -1; pP.pan.value = 1; gS.connect(pS); pS.connect(master); gP.connect(pP); pP.connect(master); }
+    else { gS.connect(master); gP.connect(master); }
     var len = 0;
     (tracks || []).forEach(function (tr) {
       var s = c.createBufferSource(), g = c.createGain(); s.buffer = buffer(tr[0], tr[1]); g.gain.value = tr[2] == null ? 1 : tr[2];
@@ -67,7 +69,7 @@
       len = Math.max(len, n.t + n.d + 1);
     });
     var timer = setTimeout(function () { if (playing && playing.key === key) { playing = null; paint(); } }, (len - from + 0.5) * 1000);
-    playing = { key: key, ab: !!o.ab, side: "cancion", gS: gS, gP: gP, ctx: c, t0: t0, from: from, len: len,
+    playing = { key: key, ab: !!o.ab, split: !!o.split, sides: (tracks && tracks.length ? "c" : "") + (notes && notes.length ? "p" : ""), side: "cancion", gS: gS, gP: gP, ctx: c, t0: t0, from: from, len: len,
       stop: function () { clearTimeout(timer); srcs.forEach(function (s) { try { s.stop(); } catch (e) {} }); try { master.disconnect(); } catch (e) {} } };
     if (o.ab) { gP.gain.value = 0; gS.gain.value = 1; }
     paint(); tick();
@@ -77,6 +79,7 @@
     if (!playing) return;
     var t = now(), el = document.getElementById("au-now"), sl = document.getElementById("au-pos");
     if (el) el.textContent = fmtTime(t) + " / " + fmtTime(S.orig ? S.orig.dur : playing.len);
+    ["c", "p"].forEach(function (k) { var ck = document.getElementById("au-now-" + k); if (ck && playing.sides.indexOf(k) >= 0) ck.textContent = fmtTime(t); });
     if (sl && !sl.matches(":active")) sl.value = Math.floor(t);
     S.pos = Math.floor(t);
     requestAnimationFrame(tick);
@@ -188,16 +191,21 @@
   }
   function goTo(sec) {
     S.pos = sec;
-    if (playing) { var k = playing.key, ab = playing.ab, side = playing.side; var cfg = playing.cfg; play(k, cfg.tracks, cfg.notes, { from: sec, ab: ab }); playing.cfg = cfg; if (ab && side === "piano") swap(); }
+    if (playing) { var k = playing.key, ab = playing.ab, sp = playing.split, side = playing.side; var cfg = playing.cfg; play(k, cfg.tracks, cfg.notes, { from: sec, ab: ab, split: sp }); playing.cfg = cfg; if (ab && side === "piano") swap(); }
     else paint();
   }
   function compare(t, ns) {
-    var dur = S.orig.dur, song = [[t.orig[0], t.orig[1], 0.9]];
-    var on = playing && playing.key === "ab", side = on ? playing.side : null;
-    function start(key, tracks, notes, ab) { play(key, tracks, notes, { from: S.pos || 0, ab: ab }); playing.cfg = { tracks: tracks, notes: notes }; }
+    var dur = S.orig.dur, src = S.cmpSrc || "orig";
+    var pick = { orig: t.orig, music: t.music, voz: t.voz }[src] || t.orig, song = [[pick[0], pick[1], 0.9]];
+    var on = playing && playing.key === "ab", side = on ? playing.side : null, both = playing && playing.key === "lr";
+    function start(key, tracks, notes, o) { o = o || {}; o.from = S.pos || 0; play(key, tracks, notes, o); playing.cfg = { tracks: tracks, notes: notes }; }
+    function clock(k) { var act = playing && playing.sides && playing.sides.indexOf(k) >= 0; return h("span", { id: "au-now-" + k, class: "au-clock" + (act ? " live" : ""), text: fmtTime(act ? now() : S.pos || 0) }); }
     var sl = h("input", { type: "range", id: "au-pos", class: "au-range", min: 0, max: Math.floor(dur), step: 1, value: S.pos || 0, "aria-label": "Momento de la canción",
-      oninput: function (e) { var v = +e.target.value; document.getElementById("au-now").textContent = fmtTime(v) + " / " + fmtTime(dur); S.pos = v; },
+      oninput: function (e) { var v = +e.target.value; S.pos = v; document.getElementById("au-now").textContent = fmtTime(v) + " / " + fmtTime(dur); ["c", "p"].forEach(function (k) { var x = document.getElementById("au-now-" + k); if (x && !(playing && playing.sides.indexOf(k) >= 0)) x.textContent = fmtTime(v); }); },
       onchange: function (e) { goTo(+e.target.value); } });
+    var srcSel = h("select", { class: "input au-sel", "aria-label": "Qué versión de la canción", onchange: function (e) { S.cmpSrc = e.target.value; stop(); } },
+      [["orig", "Original"], ["music", "Sin voz"], ["voz", "Solo voz"]].filter(function (x) { return x[0] === "orig" || t[x[0]]; }).map(function (x) { return h("option", { value: x[0], text: x[1], selected: x[0] === src ? true : null }); }));
+    var cOn = playing && playing.key === "c", pOn = playing && playing.key === "pi";
     return h("div", { class: "au-cmp" },
       h("div", { class: "au-cmp-head" }, h("b", { text: "Comparar canción y piano" }), h("span", { id: "au-now", class: "au-clock", text: fmtTime(playing ? now() : S.pos || 0) + " / " + fmtTime(dur) })),
       sl,
@@ -205,15 +213,23 @@
         h("button", { class: "btn small", type: "button", text: "−5 s", onclick: function () { goTo(Math.max(0, (playing ? Math.floor(now()) : S.pos || 0) - 5)); } }),
         h("button", { class: "btn small", type: "button", text: "+5 s", onclick: function () { goTo(Math.min(Math.floor(dur), (playing ? Math.floor(now()) : S.pos || 0) + 5)); } })),
       h("div", { class: "au-cmp-grid" },
-        h("button", { class: "btn" + (playing && playing.key === "c" ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: playing && playing.key === "c" ? "■ Parar" : "▶ Canción desde aquí",
-          onclick: function () { if (playing && playing.key === "c") stop(); else start("c", song, null, false); } }),
-        h("button", { class: "btn" + (playing && playing.key === "pi" ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: playing && playing.key === "pi" ? "■ Parar" : "▶ Piano desde aquí",
-          onclick: function () { if (playing && playing.key === "pi") stop(); else start("pi", null, ns, false); } })),
+        h("div", { class: "au-side" },
+          h("div", { class: "au-side-top" }, h("b", { text: "Canción" }), h("small", { text: "izquierda" })), clock("c"), srcSel,
+          h("button", { class: "btn" + (cOn ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: cOn ? "■ Parar" : "▶ Desde aquí",
+            onclick: function () { if (cOn) stop(); else start("c", song, null); } })),
+        h("div", { class: "au-side" },
+          h("div", { class: "au-side-top" }, h("b", { text: "Piano" }), h("small", { text: "derecha" })), clock("p"),
+          h("div", { class: "au-sel au-ph", text: ns.length + " notas · " + tonoLabel(S.semis).toLowerCase() }),
+          h("button", { class: "btn" + (pOn ? " on" : ""), type: "button", disabled: S.busy ? true : null, text: pOn ? "■ Parar" : "▶ Desde aquí",
+            onclick: function () { if (pOn) stop(); else start("pi", null, ns); } }))),
+      h("button", { class: "btn primary au-wide" + (both ? " on" : ""), type: "button", disabled: S.busy ? true : null,
+        text: both ? "■ Parar las dos" : "▶ Las dos a la vez: canción por la izquierda, piano por la derecha",
+        onclick: function () { if (both) stop(); else start("lr", song, ns, { split: true }); } }),
       h("div", { class: "au-ab" },
-        on ? h("button", { class: "btn primary au-swap", type: "button", onclick: swap }, "Ahora suena: ", h("b", { text: side === "piano" ? "el piano" : "la canción" }), h("small", { text: "Toca para cambiar sin parar" }))
-          : h("button", { class: "btn primary", type: "button", disabled: S.busy ? true : null, text: "▶ Comparar: canción y piano a la vez, cambiando", onclick: function () { start("ab", song, ns, true); } }),
+        on ? h("button", { class: "btn au-swap", type: "button", onclick: swap }, "Ahora suena: ", h("b", { text: side === "piano" ? "el piano" : "la canción" }), h("small", { text: "Toca para cambiar sin parar" }))
+          : h("button", { class: "btn", type: "button", disabled: S.busy ? true : null, text: "▶ Alternar: oír una u otra en el mismo segundo", onclick: function () { start("ab", song, ns, { ab: true }); } }),
         on ? h("button", { class: "btn small", type: "button", text: "■ Parar", onclick: stop }) : null),
-      h("p", { class: "au-hint", text: "Las dos van al mismo segundo: al tocar «cambiar» oyes el mismo trozo en la canción o en el piano y ves si se parecen." }));
+      h("p", { class: "au-hint", text: "Las dos van siempre al mismo segundo. Con auriculares, «las dos a la vez» pone la canción en un oído y el piano en el otro." }));
   }
   function paint() {
     if (!$root || !/^#\/audio/.test(location.hash)) return;

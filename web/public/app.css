@@ -231,3 +231,12 @@ textarea.input{min-height:180px;resize:vertical;line-height:1.5}
 .au-go:hover{background:rgb(201 162 74 / .08)}
 .au-phr li.on .au-go{background:rgb(201 162 74 / .16)}
 @media (max-width:520px){.au-cmp-grid{grid-template-columns:minmax(0,1fr)}}
+
+.au-side{display:flex;flex-direction:column;gap:10px;border:1px solid var(--night-3);border-radius:12px;padding:12px;background:rgb(13 17 32 / .35)}
+.au-side-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}.au-side-top b{font-size:19px}.au-side-top small{color:var(--smoke);font-size:13px}
+.au-side .au-clock{font-size:34px;line-height:1}.au-clock.live{color:var(--ivory)}
+.au-side .au-sel{min-height:46px}
+.au-ph{display:flex;align-items:center;padding:0 14px;border:1px solid var(--night-3);border-radius:12px;color:var(--smoke);font-size:15px}
+.au-wide{width:100%;white-space:normal;text-align:center}
+.au-wide.on{background:var(--ivory);color:var(--night)}
+@media (max-width:520px){.au-cmp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.au-side .au-clock{font-size:26px}}
