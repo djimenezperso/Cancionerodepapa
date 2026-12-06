@@ -209,7 +209,7 @@
     else repaint();
   }
   function compare(t, ns, label) {
-    var dur = CUR.dur, src = CUR.cmpSrc || "orig";
+    var dur = CUR.dur, src = CUR.cmpSrc || (t.voz ? "voz" : "orig");
     var pick = { orig: t.orig, music: t.music, voz: t.voz }[src] || t.orig, song = [[pick[0], pick[1], 0.9]];
     var on = playing && playing.key === "ab", side = on ? playing.side : null, both = playing && playing.key === "lr";
     function start(key, tracks, notes, o) { o = o || {}; o.from = CUR.pos || 0; play(key, tracks, notes, o); playing.cfg = { tracks: tracks, notes: notes }; }
@@ -218,7 +218,7 @@
       oninput: function (e) { var v = +e.target.value; CUR.pos = v; document.getElementById("au-now").textContent = fmtTime(v) + " / " + fmtTime(dur); ["c", "p"].forEach(function (k) { var x = document.getElementById("au-now-" + k); if (x && !(playing && playing.sides.indexOf(k) >= 0)) x.textContent = fmtTime(v); }); },
       onchange: function (e) { goTo(+e.target.value); } });
     var srcSel = h("select", { class: "input au-sel", "aria-label": "Qué versión de la canción", onchange: function (e) { CUR.cmpSrc = e.target.value; stop(); } },
-      [["orig", "Original"], ["music", "Sin voz"], ["voz", "Solo voz"]].filter(function (x) { return x[0] === "orig" || t[x[0]]; }).map(function (x) { return h("option", { value: x[0], text: x[1], selected: x[0] === src ? true : null }); }));
+      [["voz", "Solo la voz"], ["orig", "Canción entera"], ["music", "Sin voz (solo música)"]].filter(function (x) { return x[0] === "orig" || t[x[0]]; }).map(function (x) { return h("option", { value: x[0], text: x[1], selected: x[0] === src ? true : null }); }));
     var cOn = playing && playing.key === "c", pOn = playing && playing.key === "pi";
     return h("div", { class: "au-cmp" },
       h("div", { class: "au-cmp-head" }, h("b", { text: "Comparar canción y piano" }), h("span", { id: "au-now", class: "au-clock", text: fmtTime(playing ? now() : CUR.pos || 0) + " / " + fmtTime(dur) })),
@@ -338,7 +338,7 @@
   // ------------------------------------------------------------ comparar dentro de una canción guardada
   var songCache = {};
   window.AUDIO_SONG = function (box, row, apiFn) {
-    var st = songCache[row.id] = songCache[row.id] || { pos: 0, cmpSrc: "orig", busy: { msg: "Cargando los audios de la canción…" }, t: null, ns: null, dur: 0, err: null, loading: false };
+    var st = songCache[row.id] = songCache[row.id] || { pos: 0, cmpSrc: null, busy: { msg: "Cargando los audios de la canción…" }, t: null, ns: null, dur: 0, err: null, loading: false };
     CUR = st;
     function draw() {
       if (!document.body.contains(box)) return;
