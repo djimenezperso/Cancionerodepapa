@@ -1,7 +1,7 @@
 /* Cancionero de Papá — página principal (repertorio, nueva canción y vista de cada canción). */
 (function () {
   "use strict";
-  var VERSION = "6-dic-voz";
+  var VERSION = "6-dic-voz-2";
   var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2";
   var $view = document.getElementById("view"), $marquee = document.getElementById("marquee"), $toast = document.getElementById("toast");
   var state = { songs: null, loading: false, review: null, busy: null, error: null, files: [], q: "" };
@@ -386,6 +386,7 @@
     if (d.type === "edit" && visorSong) {
       visorSong.song = d.song; visorSong.title = d.song.title || visorSong.title; visorSong.page = d.song.page || visorSong.page || "";
       saveRow(visorSong).catch(function (x) { toast("No se ha guardado: " + x.message, true); });
+      if (state.cmp && window.AUDIO_SONG_REFRESH) window.AUDIO_SONG_REFRESH();
     }
   });
   var lock = null;

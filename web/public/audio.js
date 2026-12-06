@@ -350,14 +350,23 @@
       box.replaceChildren(h("div", { class: "au" }, kids));
     }
     repaint = draw;
-    // notas de la partitura, en segundos de la grabación
-    var a = row.audio, spb = 60 / (a.bpm || row.song.tempo || 80), tl = window.CORE.timeline(row.song), ns = [];
-    tl.items.forEach(function (it) {
-      var ps = (it.notes || []).map(function (n) { return window.CORE.parseNote(n); }).filter(Boolean); if (!ps.length) return;
-      var d = (it.end - it.start) / ps.length;
-      ps.forEach(function (p, ix) { ns.push({ t: (a.offset || 0) + (it.start + ix * d) * spb, d: d * spb * 0.95, m: p.midi }); });
-    });
-    st.ns = ns;
+    // notas de la partitura, en segundos de la grabación (se recalculan si se corrige la partitura)
+    var a = row.audio;
+    function notesNow() {
+      var spb = 60 / (a.bpm || row.song.tempo || 80), tl = window.CORE.timeline(row.song), ns = [];
+      tl.items.forEach(function (it) {
+        var ps = (it.notes || []).map(function (n) { return window.CORE.parseNote(n); }).filter(Boolean); if (!ps.length) return;
+        var d = (it.end - it.start) / ps.length;
+        ps.forEach(function (p, ix) { ns.push({ t: (a.offset || 0) + (it.start + ix * d) * spb, d: d * spb * 0.95, m: p.midi }); });
+      });
+      return ns;
+    }
+    st.ns = notesNow();
+    window.AUDIO_SONG_REFRESH = function () {
+      st.ns = notesNow();
+      if (playing && playing.cfg && playing.cfg.notes) { var k = playing.key, o = { from: now(), ab: playing.ab, split: playing.split }, side = playing.side, tr = playing.cfg.tracks; play(k, tr, st.ns, o); playing.cfg = { tracks: tr, notes: st.ns }; if (o.ab && side === "piano") swap(); }
+      else if (CUR === st) draw();
+    };
     draw();
     if (st.t || st.loading) return;
     st.loading = true;

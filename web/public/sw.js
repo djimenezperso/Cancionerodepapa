@@ -1,5 +1,5 @@
 /* Para abrir el cancionero sin cobertura (en el bus): guarda la app y lo último que se vio. */
-var V = "cdp-v9";
+var V = "cdp-v10";
 var SHELL = ["/", "/index.html", "/app.css", "/app.js", "/visor.html", "/core.css", "/core.js", "/score.js", "/viewer.js", "/audio.js", "/audio-worker.js", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener("activate", function (e) {
