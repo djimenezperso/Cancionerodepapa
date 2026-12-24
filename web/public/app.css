@@ -242,3 +242,49 @@ textarea.input{min-height:180px;resize:vertical;line-height:1.5}
 @media (max-width:520px){.au-cmp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.au-side .au-clock{font-size:26px}}
 .song-cmp{margin:0 0 14px}
 .song-cmp .au-cmp{background:var(--night-2);margin:0}
+
+/* ------------------------------------------------ seis secciones: en dos filas iguales cuando no caben en una */
+.sin-notas .tabs a[data-tab^="notas"]{display:none}
+@media (max-width:1240px){
+  .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:22px;width:100%}
+  .sin-notas .tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tabs a{display:grid;place-items:center;min-height:44px;text-align:center;line-height:1.15;border-radius:18px}
+}
+@media (max-width:520px){.tabs a{padding:6px 4px;font-size:15px}}
+
+/* ------------------------------------------------ notas */
+.nota-form{display:grid;gap:10px;margin:14px 0 22px}
+.nota-form textarea.input{min-height:104px;resize:none}
+.nota-dia{font-size:22px;margin:26px 0 8px}
+.notas{list-style:none;margin:0;padding:0;border-top:1px solid var(--night-3)}
+.nota{padding:14px 2px;border-bottom:1px solid var(--night-3)}
+.nota.fija{border-bottom-color:var(--brass)}
+.nota-t{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:19px}
+.nota-t a{color:var(--brass-soft)}
+.nota-pie{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;color:var(--smoke);font-size:15px}
+.nota-btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;margin-top:8px}
+.nota-btns .btn{min-height:46px}.nota-btns .ancho{grid-column:1/-1}
+.nota.ida{display:flex;align-items:center;justify-content:space-between;color:var(--smoke)}
+
+/* ------------------------------------------------ karaokes */
+.ka-elige{width:100%}
+.ka-est{border:0;margin:18px 0 0;padding:0;min-width:0}.ka-est legend{padding:0;color:var(--smoke);font-size:15px;margin-bottom:8px}
+.ka-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:10px}
+.ka-op{display:flex;flex-direction:column;gap:2px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--night-3);background:var(--night-2);cursor:pointer}
+.ka-op b{font-size:18px}.ka-op span{color:var(--smoke);font-size:15px;line-height:1.3}
+.ka-op.on{background:var(--ivory);color:var(--night);border-color:var(--ivory)}.ka-op.on span{color:#4a4f66}
+.ka-play{display:grid;gap:12px;margin:20px 0 6px}
+.ka-ab{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;border:1px solid var(--night-3);border-radius:14px;padding:4px}
+.ka-ab button{min-height:48px;border:0;border-radius:10px;background:none;font-weight:700;color:var(--smoke);cursor:pointer}
+.ka-ab button.on{background:var(--brass);color:var(--night)}
+.ka-son{min-height:56px;font-size:19px}
+.ka-reloj{text-align:center;color:var(--smoke);font-variant-numeric:tabular-nums}
+.ka-notas{list-style:none;margin:10px 0 0;padding:0 0 0 14px;border-left:3px solid var(--brass);color:var(--smoke);font-size:16px}
+.ka-dos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px}
+.ka-fila{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 2px}
+.ka-fila .tt{display:block;font-family:var(--f-display);font-style:italic;font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+.ka-meta{color:var(--smoke);font-size:15px}
+.ka-carga{margin:0 0 14px}
+.ka-audio{display:block;width:100%;margin-bottom:12px}
+.ka-tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
+.ka-tres .btn{min-height:48px;padding:6px 4px;line-height:1.15}

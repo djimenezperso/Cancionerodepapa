@@ -1,8 +1,8 @@
 /* Cancionero de Papá — página principal (repertorio, nueva canción y vista de cada canción). */
 (function () {
   "use strict";
-  var VERSION = "6-dic-voz-2";
-  var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2";
+  var VERSION = "24-dic-notas";
+  var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2", PRINCIPAL = "cdp-principal", permiso = false;
   var $view = document.getElementById("view"), $marquee = document.getElementById("marquee"), $toast = document.getElementById("toast");
   var state = { songs: null, loading: false, review: null, busy: null, error: null, files: [], q: "" };
   var prefs = load(PREF, { compare: false });
@@ -116,12 +116,14 @@
     if (!clave()) return door();
     $marquee.hidden = false;
     var hsh = location.hash.replace(/^#\/?/, ""), parts = hsh.split("/");
-    document.querySelectorAll(".tabs a").forEach(function (a) { a.classList.toggle("on", a.dataset.tab === (parts[0] === "nueva" ? "nueva" : parts[0] === "audio" ? "audio" : parts[0] === "" ? "repertorio" : "")); });
+    document.querySelectorAll(".tabs a").forEach(function (a) { a.classList.toggle("on", a.dataset.tab === (parts[0] === "" ? "repertorio" : parts[0] === "notas" ? "notas-" + (parts[1] === "otras" ? "otras" : "musica") : parts[0])); });
+    document.body.classList.toggle("sin-notas", !load(PRINCIPAL, true));
+    if (!permiso) { permiso = true; api("check").then(function (j) { store(PRINCIPAL, j.principal !== false); document.body.classList.toggle("sin-notas", j.principal === false); }).catch(function () { permiso = false; }); }
     if (state.songs == null) {
       state.songs = load(CACHE, null);
       if (state.songs == null) { $view.replaceChildren(busy("Abriendo el cancionero…")); refresh().then(function () { if (state.songs == null) state.songs = []; route(); }); return; }
       refresh().then(function () {
-        if (!location.hash.match(/^#\/c\//) && !state.busy) return route();
+        if (!location.hash.match(/^#\/(c|notas|karaokes)(\/|$)/) && !state.busy) return route();
         // si la canción abierta ha ganado audios desde la última vez, se vuelve a pintar para que salga «Comparar»
         var m = location.hash.match(/^#\/c\/([^/]+)/), r = m ? byId(decodeURIComponent(m[1])) : null;
         if (r && r.audio && r.song && !state.busy && !document.querySelector("[data-cmp-btn]")) route();
@@ -129,6 +131,9 @@
     }
     document.body.classList.toggle("on-song", parts[0] === "c");
     if (parts[0] !== "audio" && window.AUDIO_STOP) window.AUDIO_STOP();
+    if (parts[0] !== "karaokes") window.KARAOKE_STOP();
+    if (parts[0] === "karaokes") return window.KARAOKE_VIEW($view);
+    if (parts[0] === "notas") return window.NOTAS_VIEW($view, parts[1] === "otras" ? "otras" : "musica");
     if (parts[0] === "audio") return window.AUDIO_VIEW($view, { saveRow: saveRow, go: go, toast: toast, api: api });
     if (parts[0] === "nueva") return nueva();
     if (parts[0] === "c" && parts[1]) return cancion(decodeURIComponent(parts[1]));
@@ -144,7 +149,7 @@
     var form = h("form", { onsubmit: function (e) {
       e.preventDefault(); err.hidden = true;
       try { localStorage.setItem(KEY, inp.value); } catch (x) {}
-      api("check").then(function () { go("#/"); }).catch(function (x) {
+      api("check").then(function (j) { permiso = true; store(PRINCIPAL, j.principal !== false); go("#/"); }).catch(function (x) {
         try { localStorage.removeItem(KEY); } catch (y) {}
         err.textContent = x.message; err.hidden = false;
       });
@@ -184,7 +189,7 @@
       h("button", { class: "btn small ghost", text: "Recargar", onclick: function () { refresh().then(function () { route(); toast("Al día"); }); } }),
       h("button", { class: "btn small ghost", text: "Descargar copia de seguridad", onclick: backup }),
       h("span", { class: "lede", style: "margin-left:auto;font-size:13px", text: "Versión " + VERSION }),
-      h("button", { class: "btn small ghost", text: "Salir", onclick: function () { try { localStorage.removeItem(KEY); } catch (e) {} route(); } })));
+      h("button", { class: "btn small ghost", text: "Salir", onclick: function () { window.NOTAS_SALIR(); permiso = false; try { localStorage.removeItem(KEY); } catch (e) {} route(); } })));
     $view.replaceChildren(h("div", { class: "wrap" }, body));
   }
   function setlist(rows) {
@@ -430,6 +435,7 @@
     var pop = document.querySelector(".menu-pop:not([hidden])");
     if (pop && !e.target.closest(".menu")) pop.hidden = true;
   });
+  window.CDP.api = api; window.CDP.toast = toast; window.CDP.clave = clave;
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
   route();
 })();

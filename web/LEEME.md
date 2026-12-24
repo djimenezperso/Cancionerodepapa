@@ -26,3 +26,7 @@ Esta carpeta es la app entera. Usa las mismas canciones que la de Streamlit: las
 5. Pulsa **Deploy**. Al terminar te da una dirección (`…vercel.app`). Ábrela en el móvil, pon la contraseña y, en el menú del navegador, «Añadir a pantalla de inicio».
 
 Si Vercel se queja de `maxDuration`, cambia el 300 de `vercel.json` por 60.
+
+## Notas y karaokes
+
+Las notas personales y los karaokes **no** van a GitHub (el repositorio es público): se guardan en el almacén privado de Vercel Blob `cancionero-papa-privado`, conectado al proyecto. Las notas solo se abren con `APP_PASSWORD`; las otras contraseñas no las ven.

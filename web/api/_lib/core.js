@@ -45,6 +45,14 @@ function handler(fn) {
   };
 }
 
+// las notas son personales: solo con la contraseña principal, no con las otras (la de la profesora, etc.)
+function esPrincipal(req, c) {
+  let clave = ""; try { clave = decodeURIComponent(req.headers["x-clave"] || ""); } catch (e) {}
+  const norm = (x) => String(x || "").trim().toLowerCase();
+  return !!norm(clave) && norm(clave) === norm(c.password);
+}
+function soloPrincipal(req, c) { if (!esPrincipal(req, c)) throw new HttpError(403, "Las notas personales solo se ven con la contraseña principal."); }
+
 // ---------------------------------------------------------------- GitHub
 async function gh(c, method, path, body, accept) {
   if (!c.token || !c.repo) throw new HttpError(500, "Faltan GITHUB_TOKEN o GITHUB_REPO en Vercel.");
@@ -238,6 +246,6 @@ async function openaiChat(c, content, maxTokens) {
 }
 
 module.exports = {
-  BRANCH, HttpError, handler, tree, blobJson, putFile, deleteFile, rawFile, slug, rid, safeId,
+  BRANCH, HttpError, handler, esPrincipal, soloPrincipal, tree, blobJson, putFile, deleteFile, rawFile, slug, rid, safeId,
   normalize, parseJson, openaiChat, num, int,
 };

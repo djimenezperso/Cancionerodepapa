@@ -313,9 +313,14 @@
     return lameP;
   }
   function toMp3(L, R) {
+    return mp3Blob(L, R).then(function (blob) {
+      return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { ok(String(fr.result).split(",")[1]); }; fr.readAsDataURL(blob); });
+    });
+  }
+  function mp3Blob(L, R, calidad, avance) { // calidad en kbps; sin ella, la que quepa en un envío
     return lame().then(function (lj) {
       return new Promise(function (ok) {
-        var dur = L.length / SR, kbps = Math.max(48, Math.min(128, Math.floor(3.1e6 * 8 / 1000 / dur / 16) * 16));
+        var dur = L.length / SR, kbps = calidad || Math.max(48, Math.min(128, Math.floor(3.1e6 * 8 / 1000 / dur / 16) * 16));
         var enc = new lj.Mp3Encoder(2, SR, kbps), out = [], B = 1152 * 20, i = 0;
         var l16 = new Int16Array(B), r16 = new Int16Array(B);
         function step() {
@@ -325,10 +330,9 @@
             for (var k = 0; k < n; k++) { var a = Math.max(-1, Math.min(1, L[i + k])), b = Math.max(-1, Math.min(1, R[i + k])); l16[k] = a * 32767; r16[k] = b * 32767; }
             var buf = enc.encodeBuffer(l16.subarray(0, n), r16.subarray(0, n)); if (buf.length) out.push(new Uint8Array(buf)); i += n;
           }
-          if (i < L.length) { setTimeout(step, 0); return; }
+          if (i < L.length) { if (avance) avance(i / L.length); setTimeout(step, 0); return; }
           var end = enc.flush(); if (end.length) out.push(new Uint8Array(end));
-          var blob = new Blob(out, { type: "audio/mpeg" }), fr = new FileReader();
-          fr.onload = function () { ok(String(fr.result).split(",")[1]); }; fr.readAsDataURL(blob);
+          ok(new Blob(out, { type: "audio/mpeg" }));
         }
         step();
       });
@@ -387,4 +391,5 @@
 
   window.AUDIO_VIEW = function (view, helpers) { api = helpers; $root = view; CUR = S; repaint = function () { paint(); }; paint(); };
   window.AUDIO_STOP = stop;
+  window.AUDIO_KIT = { mp3Blob: mp3Blob };
 })();

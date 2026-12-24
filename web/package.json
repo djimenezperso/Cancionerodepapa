@@ -1,5 +1,6 @@
 {
   "name": "cancionero-de-papa",
   "private": true,
-  "engines": { "node": ">=18" }
+  "engines": { "node": ">=20" },
+  "dependencies": { "@vercel/blob": "2.9.0" }
 }
