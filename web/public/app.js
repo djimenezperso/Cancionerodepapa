@@ -1,7 +1,7 @@
 /* Cancionero de Papá — página principal (repertorio, nueva canción y vista de cada canción). */
 (function () {
   "use strict";
-  var VERSION = "24-dic-notas";
+  var VERSION = "24-dic-app";
   var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2", PRINCIPAL = "cdp-principal", permiso = false;
   var $view = document.getElementById("view"), $marquee = document.getElementById("marquee"), $toast = document.getElementById("toast");
   var state = { songs: null, loading: false, review: null, busy: null, error: null, files: [], q: "" };
@@ -116,14 +116,19 @@
     if (!clave()) return door();
     $marquee.hidden = false;
     var hsh = location.hash.replace(/^#\/?/, ""), parts = hsh.split("/");
-    document.querySelectorAll(".tabs a").forEach(function (a) { a.classList.toggle("on", a.dataset.tab === (parts[0] === "" ? "repertorio" : parts[0] === "notas" ? "notas-" + (parts[1] === "otras" ? "otras" : "musica") : parts[0])); });
+    if (parts[0] === "karaokes") parts[0] = "mejorar";
+    var enCanc = ["cancionero", "nueva", "audio", "c"].indexOf(parts[0]) >= 0, casa = !enCanc && parts[0] !== "notas" && parts[0] !== "mejorar";
+    document.getElementById("tabs").hidden = !enCanc; document.getElementById("inicio").hidden = casa;
+    var br = document.getElementById("brand"); br.href = enCanc ? "#/cancionero" : "#/";
+    br.querySelector(".w1").textContent = enCanc ? "Cancionero" : "La app";
+    document.querySelectorAll(".tabs a").forEach(function (a) { a.classList.toggle("on", a.dataset.tab === (parts[0] === "cancionero" ? "repertorio" : parts[0])); });
     document.body.classList.toggle("sin-notas", !load(PRINCIPAL, true));
     if (!permiso) { permiso = true; api("check").then(function (j) { store(PRINCIPAL, j.principal !== false); document.body.classList.toggle("sin-notas", j.principal === false); }).catch(function () { permiso = false; }); }
     if (state.songs == null) {
       state.songs = load(CACHE, null);
       if (state.songs == null) { $view.replaceChildren(busy("Abriendo el cancionero…")); refresh().then(function () { if (state.songs == null) state.songs = []; route(); }); return; }
       refresh().then(function () {
-        if (!location.hash.match(/^#\/(c|notas|karaokes)(\/|$)/) && !state.busy) return route();
+        if (!location.hash.match(/^#\/(c|notas|mejorar|karaokes)(\/|$)/) && !state.busy) return route();
         // si la canción abierta ha ganado audios desde la última vez, se vuelve a pintar para que salga «Comparar»
         var m = location.hash.match(/^#\/c\/([^/]+)/), r = m ? byId(decodeURIComponent(m[1])) : null;
         if (r && r.audio && r.song && !state.busy && !document.querySelector("[data-cmp-btn]")) route();
@@ -131,9 +136,10 @@
     }
     document.body.classList.toggle("on-song", parts[0] === "c");
     if (parts[0] !== "audio" && window.AUDIO_STOP) window.AUDIO_STOP();
-    if (parts[0] !== "karaokes") window.KARAOKE_STOP();
-    if (parts[0] === "karaokes") return window.KARAOKE_VIEW($view);
-    if (parts[0] === "notas") return window.NOTAS_VIEW($view, parts[1] === "otras" ? "otras" : "musica");
+    if (parts[0] !== "mejorar") window.KARAOKE_STOP();
+    if (parts[0] === "mejorar") return window.KARAOKE_VIEW($view);
+    if (parts[0] === "notas") return window.NOTAS_VIEW($view, parts[1] === "musica" ? "musica" : "otras");
+    if (casa) return inicio();
     if (parts[0] === "audio") return window.AUDIO_VIEW($view, { saveRow: saveRow, go: go, toast: toast, api: api });
     if (parts[0] === "nueva") return nueva();
     if (parts[0] === "c" && parts[1]) return cancion(decodeURIComponent(parts[1]));
@@ -158,8 +164,26 @@
       err, h("button", { class: "btn primary", type: "submit", text: "Entrar" }));
     $view.replaceChildren(h("section", { class: "door" }, h("div", { class: "door-in" },
       glyph("clef", "clef"),
-      h("span", { class: "w1", text: "Cancionero" }), h("span", { class: "w2", text: "de Papá" }), form)));
+      h("span", { class: "w1", text: "La app" }), h("span", { class: "w2", text: "de Papá" }), form)));
     setTimeout(function () { inp.focus(); }, 50);
+  }
+
+  // ------------------------------------------------------------ portada con todas las apps
+  var APPS = [
+    ["#/cancionero", "Cancionero de Papá", "Tus canciones y partituras", null],
+    ["#/mejorar", "Mejorar canciones", "Que tus mp3 y karaokes suenen mejor", ["M4 14v4M8 10v12M12 5v22M16 11v10M20 7v18M24 12v8M28 14v4"]],
+    ["#/notas/musica", "Notas de música", "Tonos, acordes, ideas para cantar", ["M6 5h15v22H6zM10 5v22", "M15 20.500a2 1.600 0 1 0 0-.1M17 20.500V11l3 1.500"], "n"],
+    ["#/notas/personales", "Notas personales", "Recados, teléfonos, lo que sea", ["M6 5h20v15l-7 7H6zM26 20h-7v7", "M11 11h10M11 16h7"], "n"]
+  ];
+  function icono(ds) {
+    if (!ds) return glyph("clef", "ap-clave");
+    var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"); s.setAttribute("viewBox", "0 0 32 32"); s.setAttribute("class", "ap-ico"); s.setAttribute("aria-hidden", "true");
+    ds.forEach(function (d) { var p = document.createElementNS(ns, "path"); p.setAttribute("d", d); s.appendChild(p); }); return s;
+  }
+  function inicio() {
+    $view.replaceChildren(h("nav", { class: "apps", "aria-label": "Todas las apps" }, APPS.map(function (a) {
+      return h("a", { href: a[0], class: "ap" + (a[4] ? " ap-nota" : "") }, icono(a[3]), h("b", { text: a[1] }), h("span", { text: a[2] }));
+    })));
   }
 
   // ------------------------------------------------------------ repertorio
@@ -305,7 +329,7 @@
   function cancion(id) {
     var row = byId(id);
     if (!row) {
-      $view.replaceChildren(h("div", { class: "wrap" }, h("p", { class: "lede", text: "No encuentro esta canción." }), h("a", { class: "btn", href: "#/", text: "Volver al repertorio" })));
+      $view.replaceChildren(h("div", { class: "wrap" }, h("p", { class: "lede", text: "No encuentro esta canción." }), h("a", { class: "btn", href: "#/cancionero", text: "Volver al repertorio",  })));
       return;
     }
     var hasPhotos = (row.photos || []).length > 0, rev = state.review && state.review.id === id ? state.review : null;
@@ -320,7 +344,7 @@
       pop.hidden = true; remove(row);
     } }, "Borrar esta canción", h("small", { text: "Se borra también la foto" })));
     var bar = h("div", { class: "songbar" },
-      h("a", { class: "btn small ghost back", href: "#/", text: "‹ Repertorio" }),
+      h("a", { class: "btn small ghost back", href: "#/cancionero", text: "‹ Repertorio" }),
       h("h1", { text: row.title || "Sin título" }),
       hasPhotos && row.song ? h("button", { class: "btn small" + (compare ? " on" : ""), "aria-pressed": compare ? "true" : "false",
         text: compare ? "Ocultar la hoja entera" : "Ver la hoja entera", onclick: function () { prefs.compare = !compare; store(PREF, prefs); cancion(id); } }) : null,
@@ -427,7 +451,7 @@
     api("song?id=" + encodeURIComponent(row.id) + "&photos=" + encodeURIComponent((row.photos || []).join(",")), { method: "DELETE" }).then(function () {
       state.songs = (state.songs || []).filter(function (r) { return r.id !== row.id; }); store(CACHE, state.songs);
       if (state.review && state.review.id === row.id) state.review = null;
-      toast("Borrada"); go("#/");
+      toast("Borrada"); go("#/cancionero");
     }).catch(function (x) { toast(x.message, true); });
   }
 

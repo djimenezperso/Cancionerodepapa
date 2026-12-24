@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Cancionero de Papá</title>
-<meta name="description" content="Las hojas de canto de Papá, pasadas a limpio y en partitura.">
+<title>La app de Papá</title>
+<meta name="description" content="El cancionero, las notas y las canciones de Papá, todo en un sitio.">
 <meta name="theme-color" content="#151a2e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -27,17 +27,15 @@ window.va('beforeSend',function(ev){try{if(localStorage.getItem('va-soy-yo')){va
 <header class="marquee" id="marquee" hidden>
   <div class="staff" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i>
     <svg class="float n1"><use href="#g-n8"/></svg><svg class="float n2"><use href="#g-n16"/></svg><svg class="float n3"><use href="#g-n4"/></svg></div>
-  <a class="brand" href="#/" aria-label="Cancionero de Papá, ir al repertorio">
+  <a class="brand" id="brand" href="#/">
     <svg class="clef" aria-hidden="true"><use href="#g-clef"/></svg>
-    <span class="wordmark"><span class="w1">Cancionero</span><span class="w2">de Papá</span></span>
+    <span class="wordmark"><span class="w1">La app</span><span class="w2">de Papá</span></span>
   </a>
-  <nav class="tabs" aria-label="Secciones">
-    <a href="#/" data-tab="repertorio">Repertorio</a>
+  <a class="btn small inicio" id="inicio" href="#/">‹ Todas las apps</a>
+  <nav class="tabs" id="tabs" aria-label="Secciones del cancionero">
+    <a href="#/cancionero" data-tab="repertorio">Repertorio</a>
     <a href="#/nueva" data-tab="nueva">Nueva canción</a>
     <a href="#/audio" data-tab="audio">Desde un audio</a>
-    <a href="#/notas/musica" data-tab="notas-musica">Notas de música</a>
-    <a href="#/notas/otras" data-tab="notas-otras">Otras notas</a>
-    <a href="#/karaokes" data-tab="karaokes">Karaokes</a>
   </nav>
 </header>
 <main id="view"></main>

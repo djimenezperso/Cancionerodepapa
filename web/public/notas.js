@@ -5,8 +5,8 @@
   var KEY = "cdp-notas", BORR = "cdp-notas-borrador", h = window.CDP.h, D = window.CDP;
   var notas = D.load(KEY, []), pidiendo = false, enviando = false, traidas = false, fallo = null, editando = null, abierta = null, borradas = {}, q = "", pinta = function () {};
   var CUADERNO = {
-    musica: { titulo: "Notas de música", ayuda: "Tonos, acordes, canciones que buscar, enlaces…", vacio: "Aquí irán tus apuntes de música.", otro: "otras", mover: "Pasar a otras notas" },
-    otras: { titulo: "Otras notas", ayuda: "Recados, ideas, teléfonos, lo que quieras…", vacio: "Aquí irá todo lo que no sea música.", otro: "musica", mover: "Pasar a notas de música" }
+    musica: { titulo: "Notas de música", ayuda: "Tonos, acordes, canciones que buscar, enlaces…", vacio: "Aquí irán tus apuntes de música.", otro: "otras", mover: "Pasar a personales" },
+    otras: { titulo: "Notas personales", ayuda: "Recados, ideas, teléfonos, lo que quieras…", vacio: "Aquí irá todo lo que no sea música.", otro: "musica", mover: "Pasar a música" }
   };
   function guardaLocal() { D.store(KEY, notas); }
   function pendientes() { return notas.filter(function (n) { return n.pend; }); }
