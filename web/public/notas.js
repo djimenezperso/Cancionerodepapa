@@ -49,14 +49,56 @@
   var hora = new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" });
   function crece(t) { t.style.height = "auto"; t.style.height = Math.min(420, t.scrollHeight + 2) + "px"; }
 
+  // ------------------------------------------------------------ dictar: se graba, se pasa a texto y se añade a lo escrito
+  var grab = null, MAX_SEG = 240;
+  function sueltaMicro() { if (grab) { grab.cancelado = true; clearInterval(grab.reloj); try { grab.rec.stop(); } catch (e) {} grab.st.getTracks().forEach(function (t) { t.stop(); }); grab = null; } }
+  function dictado(ta) {
+    var caja = h("div", { class: "dicta", "aria-live": "polite" }), audio = null, pidiendoMicro = false;
+    var puede = navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder;
+    function boton(txt, fn, cls) { return h("button", { class: "btn dicta-b" + (cls || ""), type: "button", onclick: fn }, h("span", { class: "dicta-p", "aria-hidden": "true" }), txt); }
+    function reposo(msg) {
+      caja.replaceChildren(boton("Dictar la nota", empezar)); if (msg) caja.prepend(h("p", { class: "note err", text: msg }));
+      if (audio) caja.append(h("button", { class: "btn small", type: "button", text: "Probar otra vez con lo que has dicho", onclick: function () { pasar(); } }));
+    }
+    function empezar() {
+      if (pidiendoMicro) return; pidiendoMicro = true; sueltaMicro(); audio = null;
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (st) {
+        pidiendoMicro = false;
+        if (!document.body.contains(caja)) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+        var tipo = ["audio/webm", "audio/mp4", "audio/ogg"].find(function (t) { return MediaRecorder.isTypeSupported(t); }) || "";
+        var rec = new MediaRecorder(st, Object.assign({ audioBitsPerSecond: 32000 }, tipo ? { mimeType: tipo } : {})), trozos = [], t0 = Date.now();
+        var g = grab = { rec: rec, st: st, cancelado: false };
+        rec.ondataavailable = function (e) { if (e.data.size) trozos.push(e.data); };
+        rec.onstop = function () {
+          clearInterval(g.reloj); st.getTracks().forEach(function (t) { t.stop(); }); if (grab === g) grab = null; if (g.cancelado) return;
+          if (Date.now() - t0 < 700) { reposo("Ha sido muy corto. Toca, habla y vuelve a tocar al acabar."); return; }
+          audio = new Blob(trozos, { type: (rec.mimeType || tipo || "audio/webm").split(";")[0] }); pasar();
+        };
+        rec.start(1000);
+        var b = boton("Terminar · 0:00", function () { rec.stop(); }, " on"); caja.replaceChildren(b, h("p", { class: "lede", text: "Te escucho. Toca el botón cuando acabes." }));
+        g.reloj = setInterval(function () { var s = Math.floor((Date.now() - t0) / 1000); b.lastChild.textContent = "Terminar · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); if (s >= MAX_SEG && rec.state === "recording") rec.stop(); }, 250);
+      }).catch(function (e) { pidiendoMicro = false; reposo(e && e.name === "NotAllowedError" ? "El micrófono no tiene permiso. Actívalo para esta página en los ajustes del móvil." : "No se ha podido abrir el micrófono."); });
+    }
+    function pasar() {
+      caja.replaceChildren(h("p", { class: "dicta-w", role: "status", text: "Pasando a texto lo que has dicho…" })); ta.dataset.dictando = "1";
+      fetch("/api/dictar?tipo=" + encodeURIComponent(audio.type), { method: "POST", headers: { "x-clave": encodeURIComponent(D.clave()), "Content-Type": "application/octet-stream" }, body: audio })
+        .catch(function () { throw new Error("No hay conexión."); })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "No se ha podido pasar a texto (" + r.status + ")."); return j.texto; }); })
+        .then(function (t) { delete ta.dataset.dictando; audio = null; if (!t) { reposo("No se ha oído nada. Prueba más cerca del micrófono."); return; } ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n" : "") + t; ta.dispatchEvent(new Event("input")); reposo(); })
+        .catch(function (e) { delete ta.dataset.dictando; reposo(e.message); });
+    }
+    if (!puede) return null;
+    reposo(); return caja;
+  }
+
   function ficha(n, c) {
     if (borradas[n.id]) return h("li", { class: "nota ida" }, h("span", { text: "Nota borrada" }), h("button", { class: "btn small", type: "button", text: "Deshacer", onclick: function () { var v = borradas[n.id]; delete borradas[n.id]; var x = notas.find(function (y) { return y.id === n.id; }) || v; cambia(x, { borrada: false }); } }));
     if (editando === n.id) {
       var t = h("textarea", { class: "input", "aria-label": "Cambiar la nota", oninput: function () { crece(t); } }); t.value = n.texto;
       setTimeout(function () { crece(t); t.focus(); }, 0);
-      return h("li", { class: "nota" }, t, h("div", { class: "nota-btns" },
-        h("button", { class: "btn small primary", type: "button", text: "Guardar cambios", onclick: function () { var v = t.value.trim(); if (!v) { D.toast("La nota está vacía", true); return; } editando = null; if (v !== n.texto) cambia(n, { texto: v }); else pinta(); } }),
-        h("button", { class: "btn small ghost", type: "button", text: "Cancelar", onclick: function () { editando = null; pinta(); } })));
+      return h("li", { class: "nota" }, t, dictado(t), h("div", { class: "nota-btns" },
+        h("button", { class: "btn small primary", type: "button", text: "Guardar cambios", onclick: function () { var v = t.value.trim(); if (!v) { D.toast("La nota está vacía", true); return; } sueltaMicro(); editando = null; if (v !== n.texto) cambia(n, { texto: v }); else pinta(); } }),
+        h("button", { class: "btn small ghost", type: "button", text: "Cancelar", onclick: function () { sueltaMicro(); editando = null; pinta(); } })));
     }
     return h("li", { class: "nota" + (n.fijada ? " fija" : "") },
       h("p", { class: "nota-t" }, conEnlaces(n.texto)),
@@ -71,6 +113,7 @@
   }
 
   window.NOTAS_VIEW = function (view, tipo) {
+    sueltaMicro();
     var c = CUADERNO[tipo], borr = D.load(BORR, {}), lista = h("div", {}), aviso = h("div", { "aria-live": "polite" });
     editando = abierta = null; borradas = {}; q = "";
     var ta = h("textarea", { class: "input", id: "nota-nueva", placeholder: c.ayuda, oninput: function () { crece(ta); borr[tipo] = ta.value; D.store(BORR, borr); } }); ta.value = borr[tipo] || "";
@@ -78,7 +121,7 @@
     pinta = function () {
       if (!document.body.contains(lista) && lista.dataset.puesta) return;
       aviso.replaceChildren.apply(aviso, fallo ? [h("div", { class: "note err" }, h("p", { text: pendientes().length ? "Hay " + pendientes().length + (pendientes().length === 1 ? " nota guardada" : " notas guardadas") + " en este aparato sin enviar todavía. " + fallo : fallo }), h("p", {}, h("button", { class: "btn small", type: "button", text: "Probar otra vez", onclick: traer })))] : []);
-      if (editando && lista.querySelector("textarea")) { if (notas.some(function (n) { return n.id === editando && !n.borrada; }) && lista.querySelector("textarea") === document.activeElement) return; }
+      if (editando && lista.querySelector("textarea")) { if (notas.some(function (n) { return n.id === editando && !n.borrada; })) return; }
       var b = q.trim().toLowerCase();
       var mias = notas.concat(Object.keys(borradas).map(function (k) { return borradas[k]; }).filter(function (n) { return notas.indexOf(n) < 0 && !notas.some(function (x) { return x.id === n.id; }); }))
         .filter(function (n) { return n.tipo === tipo && (!n.borrada || borradas[n.id]) && (!b || n.texto.toLowerCase().indexOf(b) >= 0); })
@@ -91,9 +134,10 @@
     };
     view.replaceChildren(h("div", { class: "wrap" }, h("h1", { style: "font-size:34px", text: c.titulo }),
       h("form", { class: "nota-form", onsubmit: function (e) { e.preventDefault(); var v = ta.value.trim(); if (!v) { ta.focus(); return; } var t = Date.now(); ta.value = ""; crece(ta); borr[tipo] = ""; D.store(BORR, borr); cambia({ id: t.toString(36) + Math.random().toString(36).slice(2, 7) }, { tipo: tipo, texto: v, creada: t }); } },
-        h("label", { for: "nota-nueva", class: "lede", text: "Escribe o dicta una nota" }), ta, h("button", { class: "btn primary", type: "submit", text: "Guardar la nota" })),
+        h("label", { for: "nota-nueva", class: "lede", text: "Escribe la nota o dila en voz alta" }), ta, dictado(ta), h("button", { class: "btn primary", type: "submit", text: "Guardar la nota" })),
       aviso, buscar, lista));
     lista.dataset.puesta = "1"; crece(ta); pinta(); traer();
   };
+  window.NOTAS_PARAR = sueltaMicro;
   window.NOTAS_SALIR = function () { if (!pendientes().length) { notas = []; traidas = false; try { localStorage.removeItem(KEY); localStorage.removeItem(BORR); } catch (e) {} } };
 })();

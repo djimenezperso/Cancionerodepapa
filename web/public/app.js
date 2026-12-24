@@ -1,7 +1,7 @@
 /* Cancionero de Papá — página principal (repertorio, nueva canción y vista de cada canción). */
 (function () {
   "use strict";
-  var VERSION = "24-dic-app";
+  var VERSION = "24-dic-voz";
   var KEY = "cdp-clave", CACHE = "cdp-canciones", PREF = "cdp-prefs-2", PRINCIPAL = "cdp-principal", permiso = false;
   var $view = document.getElementById("view"), $marquee = document.getElementById("marquee"), $toast = document.getElementById("toast");
   var state = { songs: null, loading: false, review: null, busy: null, error: null, files: [], q: "" };
@@ -136,6 +136,7 @@
     }
     document.body.classList.toggle("on-song", parts[0] === "c");
     if (parts[0] !== "audio" && window.AUDIO_STOP) window.AUDIO_STOP();
+    window.NOTAS_PARAR();
     if (parts[0] !== "mejorar") window.KARAOKE_STOP();
     if (parts[0] === "mejorar") return window.KARAOKE_VIEW($view);
     if (parts[0] === "notas") return window.NOTAS_VIEW($view, parts[1] === "musica" ? "musica" : "otras");
