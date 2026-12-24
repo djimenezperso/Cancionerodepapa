@@ -9,7 +9,7 @@ var IDEAL = [0, -0.5, -3, -5, -6.5, -8.5, -11.5, -15.5, -21];
 var ESTILOS = {
   natural: [0, 0, 0, 0, 0, 0, 0, 0, 0],
   cuerpo: [2.5, 3, 1.5, 0, 0, 0, 0, 0, 0],
-  brillo: [0, 0, -1, 0, 0, 0.5, 2, 3, 3],
+  brillo: [0, 0, -1.5, -0.5, 0, 1, 1.5, 0.5, -1],
   cantar: [0.5, 0.5, 0, -1, -2.5, -3.5, -2, 0, 0.5]
 };
 
@@ -63,8 +63,57 @@ function correccion(oct) {
   return oct.map(function (v, ix) {
     var falta = IDEAL[ix] - (v - ref);
     if (falta > 18) return 0; // ahí no hay nada grabado: subirlo solo trae ruido
-    return Math.max(-5, Math.min(ix > 6 ? 4.5 : 5, falta * 0.6));
+    return Math.max(-5, Math.min(ix > 6 ? 2 : 4, falta * 0.6));
   });
+}
+// chasquidos de disco viejo: golpes de menos de 1 ms que destacan mucho de lo que tienen al lado
+function chasquidos(x, sr) {
+  var n = x.length, h = x.slice(), k = coef("alto", 2500, 0, 0.7071, sr), i, c = 0; filtra(h, k); h.reverse(); filtra(h, k); h.reverse();
+  var ac = new Float64Array(n + 1); for (i = 0; i < n; i++) ac[i + 1] = ac[i] + Math.abs(h[i]);
+  var a = Math.round(sr * 0.0011), b = Math.round(sr * 0.006), w = Math.round(sr * 0.0009);
+  for (i = b; i < n - b; i++) {
+    var v = Math.abs(h[i]); if (v < 0.0015) continue;
+    var antes = (ac[i - a] - ac[i - b]) / (b - a), desp = (ac[i + b] - ac[i + a]) / (b - a);
+    if (v < 5.5 * Math.max(antes, desp)) continue;
+    var pk = i; for (var j = i; j < i + w; j++) if (Math.abs(h[j]) > Math.abs(h[pk])) pk = j;
+    for (j = pk - w; j <= pk + w; j++) { var t = Math.abs(j - pk) / w, g = t < 0.6 ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (t - 0.6) / 0.4); x[j] -= h[j] * g * 0.95; }
+    i = pk + a; c++;
+  }
+  return c;
+}
+// soplido: aprende el ruido de fondo de los momentos más callados y lo baja, sin dejar huecos raros
+function soplido(L, R, sr) {
+  var N = 2048, H = 512, B = N / 2 + 1, n = L.length, nf = Math.floor((n - N) / H), i, f, b, c; if (nf < 100) return 0;
+  var win = new Float64Array(N); for (i = 0; i < N; i++) win[i] = Math.sqrt(0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+  var re = new Float64Array(N), im = new Float64Array(N), P = [new Float64Array(B), new Float64Array(B)];
+  function abre(f) { var o = f * H; for (i = 0; i < N; i++) { re[i] = L[o + i] * win[i]; im[i] = R[o + i] * win[i]; } fft(re, im); }
+  function canal(b, c, q) { var m = (N - b) % N; if (c === 0) { q[0] = (re[b] + re[m]) / 2; q[1] = (im[b] - im[m]) / 2; } else { q[0] = (im[b] + im[m]) / 2; q[1] = (re[m] - re[b]) / 2; } }
+  var cada = Math.max(1, Math.floor(nf / 1500)), muestras = [], q = [0, 0], sum = 0;
+  for (f = 0; f + 3 < nf; f += cada) { // media de 4 ventanas para que la medida no baile
+    var v = [new Float32Array(B), new Float32Array(B)], e = 0;
+    for (var z = 0; z < 4; z++) { abre(f + z); for (c = 0; c < 2; c++) for (b = 0; b < B; b++) { canal(b, c, q); var p = (q[0] * q[0] + q[1] * q[1]) / 4; v[c][b] += p; e += p; } }
+    if (e > 1e-4) muestras.push(v);
+  }
+  if (muestras.length < 40) return 0;
+  var ruido = [0, 1].map(function (c) { var r = new Float64Array(B); for (var b = 0; b < B; b++) { var t = new Float32Array(muestras.length); for (var i = 0; i < t.length; i++) t[i] = muestras[i][c][b]; t.sort(); r[b] = t[Math.floor(t.length * 0.06)] * 2; } return r; });
+  muestras = null;
+  var oL = new Float32Array(n), oR = new Float32Array(n), G = [new Float64Array(B).fill(1), new Float64Array(B).fill(1)], T = new Float64Array(B), SU = [new Float64Array(B), new Float64Array(B)], Z = [new Float64Array(2 * B), new Float64Array(2 * B)], tot = 0;
+  for (f = 0; f <= nf; f++) {
+    abre(f);
+    for (c = 0; c < 2; c++) {
+      var g = G[c], su = SU[c], zc = Z[c];
+      for (b = 0; b < B; b++) { canal(b, c, q); zc[2 * b] = q[0]; zc[2 * b + 1] = q[1]; var pw = q[0] * q[0] + q[1] * q[1]; su[b] = pw > su[b] ? pw : 0.7 * su[b] + 0.3 * pw; var ob = Math.max(0.2, 1 - 1.6 * ruido[c][b] / (su[b] + 1e-15)); T[b] = ob; }
+      for (b = 0; b < B; b++) { var s3 = (T[b > 1 ? b - 2 : 0] + T[b > 0 ? b - 1 : 0] + 2 * T[b] + T[b < B - 1 ? b + 1 : b] + T[b < B - 2 ? b + 2 : b]) / 6; g[b] = s3 > g[b] ? 0.35 * g[b] + 0.65 * s3 : 0.8 * g[b] + 0.2 * s3; tot += g[b]; }
+    }
+    for (b = 0; b < B; b++) { // rehace la señal compleja izquierda + i·derecha
+      var a0 = Z[0][2 * b] * G[0][b], a1 = Z[0][2 * b + 1] * G[0][b], b0 = Z[1][2 * b] * G[1][b], b1 = Z[1][2 * b + 1] * G[1][b], m = (N - b) % N;
+      re[b] = a0 - b1; im[b] = a1 + b0; re[m] = a0 + b1; im[m] = -a1 + b0;
+    }
+    for (i = 0; i < N; i++) im[i] = -im[i]; fft(re, im); // inversa
+    var o = f * H; for (i = 0; i < N; i++) { var w2 = win[i] / N / 2; oL[o + i] += re[i] * w2; oR[o + i] -= im[i] * w2; }
+  }
+  var fin = nf * H; for (i = N; i < fin; i++) { L[i] = oL[i]; R[i] = oR[i]; }
+  return 1 - tot / ((nf + 1) * 2 * B);
 }
 function nivela(L, R, sr, notas) { // sube poco a poco las partes muy bajitas (y baja algo las muy fuertes)
   var paso = Math.round(sr / 2), nb = Math.floor(L.length / paso), e = [], i, b;
@@ -82,7 +131,12 @@ function mejorar(L, R, sr, estilo, avance) {
   L = L.slice(); R = R.slice();
   a(0.05);
   var vol0 = lufs(L, R, sr); if (vol0 < -65) throw new Error("Este audio no tiene sonido.");
-  a(0.2);
+  a(0.08);
+  var cl = chasquidos(L, sr) + chasquidos(R, sr); if (cl / (n / sr / 60) > 25) { chasquidos(L, sr); chasquidos(R, sr); }
+  var minuto = cl / (n / sr / 60); a(0.12);
+  var sop = soplido(L, R, sr); a(0.2);
+  if (minuto > 25) notas.push("Tenía chasquidos de grabación vieja: ahora hay menos");
+  if (sop > 0.12) notas.push("Tenía soplido de fondo: ahora hay menos");
   // mezclas antiguas con cada instrumento por un solo lado: se acercan al centro, sin llegar a mono
   var cM = 0, cS = 0; for (i = 0; i < n; i += 3) { var cm = L[i] + R[i], cs = L[i] - R[i]; cM += cm * cm; cS += cs * cs; }
   var partida = DB(cS) - DB(cM) > -4;
@@ -109,7 +163,7 @@ function mejorar(L, R, sr, estilo, avance) {
   for (i = 0; i < n; i++) { L[i] += lado[i]; R[i] -= lado[i]; }
   lado = null; a(0.62);
   // iguala los golpes de volumen con suavidad
-  var v1 = lufs(L, R, sr), pre = Math.pow(10, (-16 - v1) / 20), env = 0, g = 0, cR = Math.exp(-1 / (sr * 0.03)), cA = Math.exp(-1 / (sr * 0.02)), cS = Math.exp(-1 / (sr * 0.25));
+  var v1 = lufs(L, R, sr), pre = Math.pow(10, (-16 - v1) / 20), env = 0, g = 0, cR = Math.exp(-1 / (sr * 0.06)), cA = Math.exp(-1 / (sr * 0.035)), cS = Math.exp(-1 / (sr * 0.25));
   for (i = 0; i < n; i++) {
     var l = L[i] * pre, r = R[i] * pre; env = cR * env + (1 - cR) * (l * l + r * r) / 2;
     var over = env > 1e-7 ? DB(env) + 17 : -60, quiere = over > 4 ? -over * 0.36 : over > -4 ? -0.36 * (over + 4) * (over + 4) / 16 : 0;
@@ -117,9 +171,9 @@ function mejorar(L, R, sr, estilo, avance) {
     var k2 = Math.exp(g * 0.1151292546); L[i] = l * k2; R[i] = r * k2;
   }
   a(0.8);
-  // volumen final parejo entre canciones; si ya venía fuerte se respeta, y nunca se aplasta más de 5 dB
+  // volumen final parejo entre canciones; si ya venía fuerte se respeta, y nunca se aplasta más de 3 dB (5 si ya venía apretada)
   var meta = Math.max(-14, Math.min(-11, vol0)), v2 = lufs(L, R, sr), pico = 0; for (i = 0; i < n; i++) { var ab = Math.max(Math.abs(L[i]), Math.abs(R[i])); if (ab > pico) pico = ab; }
-  var gan = Math.min(Math.pow(10, (meta - v2) / 20), Math.pow(10, 4 / 20) / pico);
+  var gan = Math.min(Math.pow(10, (meta - v2) / 20), Math.pow(10, (vol0 > -13 ? 4 : 2) / 20) / pico);
   a(0.9);
   // limitador: mira 5 ms por delante para no recortar
   var techo = Math.pow(10, -1 / 20), D = Math.round(sr * 0.005), dq = new Int32Array(n), h = 0, tl = 0, red = new Float32Array(n), rel = Math.exp(-1 / (sr * 0.12)), cur = 1;

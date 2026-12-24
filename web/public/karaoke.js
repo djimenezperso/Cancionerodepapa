@@ -45,7 +45,7 @@
   }
   function mejora(estilo) {
     var suena = !!son; parar(true); S.estilo = estilo; S.err = null; S.guardado = false; S.busy = { msg: "Mejorando el sonido…", f: 0 }; pinta();
-    if (!worker) worker = new Worker("mejora-worker.js?v=2");
+    if (!worker) worker = new Worker("mejora-worker.js?v=3");
     var id = ++seq, L = S.orig.L.slice(), R = S.orig.R.slice();
     worker.onerror = function () { worker = null; falla(new Error("No se ha podido mejorar. Cierra otras pestañas y prueba otra vez.")); };
     worker.onmessage = function (ev) {
