@@ -66,12 +66,28 @@ function correccion(oct) {
     return Math.max(-5, Math.min(ix > 6 ? 4.5 : 5, falta * 0.6));
   });
 }
+function nivela(L, R, sr, notas) { // sube poco a poco las partes muy bajitas (y baja algo las muy fuertes)
+  var paso = Math.round(sr / 2), nb = Math.floor(L.length / paso), e = [], i, b;
+  for (b = 0; b < nb; b++) { var s = 0; for (i = b * paso; i < (b + 1) * paso; i++) s += L[i] * L[i] + R[i] * R[i]; e.push(s / paso); }
+  if (nb < 20) return;
+  var niv = e.map(function (_, k) { var s = 0, c = 0; for (var j = Math.max(0, k - 6); j <= Math.min(nb - 1, k + 6); j++) { s += e[j]; c++; } return DB(s / c); });
+  var med = niv.slice().sort(function (x, y) { return x - y; })[Math.floor(nb * 0.6)];
+  var g = niv.map(function (v) { return v < med - 25 ? 0 : Math.max(-1.5, Math.min(4, (med - v) * 0.5)); });
+  g = g.map(function (_, k) { var s = 0, c = 0; for (var j = Math.max(0, k - 4); j <= Math.min(nb - 1, k + 4); j++) { s += g[j]; c++; } return s / c; });
+  if (g.filter(function (v) { return v > 2; }).length > nb * 0.08) notas.push("Había partes muy bajitas: ahora se oyen mejor");
+  for (i = 0; i < L.length; i++) { var x = Math.max(0, Math.min(nb - 1.001, i / paso - 0.5)), k = Math.floor(x), k2 = Math.exp((g[k] + (g[k + 1] - g[k]) * (x - k)) * 0.1151292546); L[i] *= k2; R[i] *= k2; }
+}
 function mejorar(L, R, sr, estilo, avance) {
   var n = L.length, i, a = avance || function () {}, notas = [];
   L = L.slice(); R = R.slice();
   a(0.05);
   var vol0 = lufs(L, R, sr); if (vol0 < -65) throw new Error("Este audio no tiene sonido.");
   a(0.2);
+  // mezclas antiguas con cada instrumento por un solo lado: se acercan al centro, sin llegar a mono
+  var cM = 0, cS = 0; for (i = 0; i < n; i += 3) { var cm = L[i] + R[i], cs = L[i] - R[i]; cM += cm * cm; cS += cs * cs; }
+  var partida = DB(cS) - DB(cM) > -4;
+  if (partida) { for (i = 0; i < n; i++) { var mm = (L[i] + R[i]) / 2, ss = (L[i] - R[i]) * 0.225; L[i] = mm + ss; R[i] = mm - ss; } notas.push("Cada instrumento sonaba por un solo lado: ahora se juntan más en el centro"); }
+  nivela(L, R, sr, notas);
   var alto = coef("alto", 28, 0, 0.7071, sr); filtra(L, alto); filtra(R, alto); // quita ruido subsónico y continua
   var corr = correccion(octavas(L, R, sr)), ex = ESTILOS[estilo] || ESTILOS.natural;
   a(0.3);
