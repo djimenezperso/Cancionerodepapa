@@ -7,7 +7,7 @@
   var ESTILOS = [["natural", "Natural", "Corrige solo lo que le falta"], ["cuerpo", "Más cuerpo", "Más graves y calidez"], ["brillo", "Más claridad", "Más agudos y detalle"], ["cantar", "Para cantar", "Deja hueco a la voz"]];
   var worker = null, seq = 0, ctx = null, son = null, $v = null, vez = 0;
   function tiempo(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
-  function enPantalla() { return $v && /^#\/karaokes/.test(location.hash); }
+  function enPantalla() { return $v && /^#\/(mejorar|karaokes)/.test(location.hash); }
   function falla(e) { S.busy = null; S.err = e.message || String(e); pinta(); }
 
   // ------------------------------------------------------------ escuchar: antes y ahora van a la vez y solo se oye una
@@ -30,7 +30,7 @@
   function lado(l) { S.lado = l; if (son) { ["antes", "mejor"].forEach(function (k) { son.g[k].gain.setTargetAtTime(k === l ? 1 : 0, ctx.currentTime, 0.02); }); } pinta(); }
 
   // ------------------------------------------------------------ abrir y mejorar
-  function descifra(ab) { return new Promise(function (ok, ko) { var oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, SR, SR), mal = function () { ko(new Error("No se puede leer este archivo. Prueba con un mp3, m4a o wav.")); }, p = oc.decodeAudioData(ab, ok, mal); if (p && p.then) p.then(ok, mal); }); }
+  function descifra(ab) { return new Promise(function (ok, ko) { var oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, SR, SR), mal = function () { ko(new Error("No se puede leer este archivo. Prueba con otro formato, mejor mp3.")); }, p = oc.decodeAudioData(ab, ok, mal); if (p && p.then) p.then(ok, mal); }); }
   function abrir(blob, nombre, id) {
     parar(true); var yo = ++vez;
     if (worker) { worker.terminate(); worker = null; }
@@ -84,7 +84,7 @@
       return sube(orig, id, "antes", prog).then(function (na) { return sube(b, id, "mejor", prog).then(function (nm) {
         return D.api("karaoke", { method: "POST", body: { karaoke: { id: id, nombre: S.nombre, estilo: estilo, dur: S.orig.dur, tipo: S.tipo, antes: na, mejor: nm } } });
       }); });
-    }).then(function (j) { S.busy = null; S.guardado = m === S.mejor; S.lista = [j.karaoke].concat((S.lista || []).filter(function (x) { return x.id !== j.karaoke.id; })); if (S.abierto && S.abierto.id === j.karaoke.id) S.abierto = null; D.toast("Guardado en tus karaokes"); pinta(); }).catch(falla);
+    }).then(function (j) { S.busy = null; S.guardado = m === S.mejor; S.lista = [j.karaoke].concat((S.lista || []).filter(function (x) { return x.id !== j.karaoke.id; })); if (S.abierto && S.abierto.id === j.karaoke.id) S.abierto = null; D.toast("Canción guardada"); pinta(); }).catch(falla);
   }
   function lista() { D.api("karaoke").then(function (j) { S.lista = j.karaokes; S.listaErr = null; }).catch(function (e) { S.listaErr = e.message; }).then(pinta); }
   function baja(k, cual) { return pide("?id=" + k.id + "&cual=" + cual).then(function (r) { return r.blob(); }); }
@@ -98,10 +98,10 @@
   // ------------------------------------------------------------ pantalla
   function pinta() {
     if (!enPantalla()) return;
-    var foco = document.activeElement && document.activeElement.id, off = S.busy ? true : null, out = [h("h1", { style: "font-size:34px", text: "Karaokes" }),
-      h("p", { class: "lede", text: "Elige la versión karaoke que hayas comprado o descargado y le mejoramos el sonido." })];
+    var foco = document.activeElement && document.activeElement.id, off = S.busy ? true : null, out = [h("h1", { style: "font-size:34px", text: "Mejorar canciones" }),
+      h("p", { class: "lede", text: "Elige una canción que hayas comprado o descargado, karaoke o no, y le mejoramos el sonido. Vale mp3, mp4 y casi cualquier otro." })];
     if (S.err) out.push(h("div", { class: "note err", role: "alert" }, h("p", { text: S.err })));
-    var inp = h("input", { type: "file", accept: "audio/*,video/mp4,.mp3,.m4a,.wav,.flac", disabled: off, onchange: function (e) { var f = e.target.files[0]; if (f) { cierra(); abrir(f, f.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim()); } } });
+    var inp = h("input", { type: "file", accept: "audio/*,video/*,.mp3,.mp4,.m4a,.wav,.flac", disabled: off, onchange: function (e) { var f = e.target.files[0]; if (f) { cierra(); abrir(f, f.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim()); } } });
     var tarjeta = h("section", { class: "au-card" });
     if (!S.archivo) tarjeta.append(h("label", { class: "btn primary au-pick ka-elige" }, inp, "Elegir una canción"));
     else tarjeta.append(h("div", { class: "field" }, h("label", { for: "ka-n", text: "Nombre de la canción" }), h("input", { class: "input", id: "ka-n", value: S.nombre, oninput: function (e) { S.nombre = e.target.value; if (S.guardado) { S.guardado = false; } } })));
@@ -121,10 +121,10 @@
         h("button", { class: "btn", type: "button", disabled: off, text: movil ? "Compartir" : "Descargar", onclick: function () { var n = S.nombre; mp3().then(function (b) { compartir(b, n); }).catch(falla); } })));
     }
     if (S.archivo) tarjeta.append(h("label", { class: "btn ghost au-pick ka-elige", style: "margin-top:12px" }, inp, "Elegir otra canción"));
-    out.push(tarjeta, h("h2", {}, "Guardados", S.lista ? h("span", { class: "count", text: String(S.lista.length) }) : null));
+    out.push(tarjeta, h("h2", {}, "Canciones guardadas", S.lista ? h("span", { class: "count", text: String(S.lista.length) }) : null));
     if (S.listaErr) out.push(h("div", { class: "note err" }, h("p", { text: S.listaErr }), h("p", {}, h("button", { class: "btn small", type: "button", text: "Probar otra vez", onclick: lista }))));
-    else if (!S.lista) out.push(h("p", { class: "empty", text: "Buscando los karaokes…" }));
-    else if (!S.lista.length) out.push(h("p", { class: "empty", text: "Todavía no hay ninguno. Los que guardes los veréis todos aquí." }));
+    else if (!S.lista) out.push(h("p", { class: "empty", text: "Buscando las canciones…" }));
+    else if (!S.lista.length) out.push(h("p", { class: "empty", text: "Todavía no hay ninguna. Las que guardes las veréis todos aquí." }));
     else out.push(h("ul", { class: "setlist" }, S.lista.map(fila)));
     $v.replaceChildren(h("div", { class: "wrap" }, out));
     if (foco) { var f = document.getElementById(foco); if (f) { f.focus(); if (foco === "ka-n") f.setSelectionRange(f.value.length, f.value.length); } }
