@@ -266,6 +266,7 @@ textarea.input{min-height:180px;resize:vertical;line-height:1.5}
 .dicta-p{width:14px;height:14px;border-radius:50%;background:var(--brass);flex:none}
 .dicta-b.on{background:var(--ivory);color:var(--night);font-variant-numeric:tabular-nums}.dicta-b.on .dicta-p{background:#c0283c;border-radius:3px}
 .dicta-w{min-height:56px;display:grid;place-items:center;color:var(--brass-soft)}
+.dicta-vivo{padding:4px 2px;color:var(--ivory);font-size:19px;overflow-wrap:anywhere}
 .nota .dicta{margin-top:8px}
 .nota-dia{font-size:22px;margin:26px 0 8px}
 .notas{list-style:none;margin:0;padding:0;border-top:1px solid var(--night-3)}

@@ -50,8 +50,9 @@
   function crece(t) { t.style.height = "auto"; t.style.height = Math.min(420, t.scrollHeight + 2) + "px"; }
 
   // ------------------------------------------------------------ dictar: se graba, se pasa a texto y se añade a lo escrito
-  var grab = null, MAX_SEG = 240;
-  function sueltaMicro() { if (grab) { grab.cancelado = true; clearInterval(grab.reloj); try { grab.rec.stop(); } catch (e) {} grab.st.getTracks().forEach(function (t) { t.stop(); }); grab = null; } }
+  // Primero con el reconocimiento de voz del propio móvil; si no lo tiene o no deja, se graba y lo pasa a texto el servidor.
+  var grab = null, MAX_SEG = 240, Voz = window.SpeechRecognition || window.webkitSpeechRecognition, vozFalla = false;
+  function sueltaMicro() { if (grab && grab.voz) { var v = grab; grab = null; v.cancelado = true; try { v.voz.abort(); } catch (e) {} return; } if (grab) { grab.cancelado = true; clearInterval(grab.reloj); try { grab.rec.stop(); } catch (e) {} grab.st.getTracks().forEach(function (t) { t.stop(); }); grab = null; } }
   function dictado(ta) {
     var caja = h("div", { class: "dicta", "aria-live": "polite" }), audio = null, pidiendoMicro = false;
     var puede = navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder;
@@ -60,8 +61,30 @@
       caja.replaceChildren(boton("Dictar la nota", empezar)); if (msg) caja.prepend(h("p", { class: "note err", text: msg }));
       if (audio) caja.append(h("button", { class: "btn small", type: "button", text: "Probar otra vez con lo que has dicho", onclick: function () { pasar(); } }));
     }
-    function empezar() {
-      if (pidiendoMicro) return; pidiendoMicro = true; sueltaMicro(); audio = null;
+    function anade(t) { t = t.trim(); if (!t) return; ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n" : "") + t.charAt(0).toUpperCase() + t.slice(1); ta.dispatchEvent(new Event("input")); }
+    function empezar() { if (Voz && !vozFalla) conMovil(); else grabar(); }
+    function conMovil() { // frase a frase: cada pausa cierra una y se abre otra, hasta que toca Terminar
+      sueltaMicro(); audio = null;
+      var g = grab = { voz: null, cancelado: false }, dicho = "", ahora = "", fin = false, vacias = 0, error = null, vivo = h("p", { class: "dicta-vivo", text: "Te escucho. Toca el botón cuando acabes." });
+      function pintaVivo() { var t = (dicho + " " + ahora).trim(); if (t) vivo.textContent = t; }
+      function cierra() { if (grab === g) grab = null; if (g.cancelado) return; dicho = (dicho + " " + ahora).trim(); ahora = ""; if (!dicho && error) { vozFalla = true; reposo("El móvil no ha podido escuchar. Toca otra vez y lo hacemos grabando."); return; } if (!dicho) { reposo("No se ha oído nada. Prueba más cerca del micrófono."); return; } anade(dicho); reposo(); }
+      function frase() {
+        var v = g.voz = new Voz(), oido = false; v.lang = "es-ES"; v.interimResults = true; v.continuous = false; v.maxAlternatives = 1;
+        v.onresult = function (e) { var t = ""; for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + " "; ahora = t.trim(); oido = !!ahora; pintaVivo(); };
+        v.onerror = function (e) { if (e.error === "no-speech" || e.error === "aborted") return; fin = true; if (e.error === "not-allowed" && !window.matchMedia("(display-mode: standalone)").matches && !navigator.standalone) { g.cancelado = true; if (grab === g) grab = null; reposo("El micrófono no tiene permiso. Actívalo para esta página en los ajustes del móvil."); return; } error = e.error; };
+        v.onend = function () {
+          if (g.cancelado) return; dicho = (dicho + " " + ahora).trim(); ahora = ""; vacias = oido ? 0 : vacias + 1;
+          if (fin || vacias >= 3) { cierra(); return; }
+          try { frase(); } catch (e) { cierra(); }
+        };
+        v.start();
+      }
+      caja.replaceChildren(boton("Terminar", function () { fin = true; try { g.voz.stop(); } catch (e) {} setTimeout(function () { if (grab === g) { cierra(); g.cancelado = true; } }, 2500); }, " on"), vivo);
+      try { frase(); } catch (e) { grab = null; vozFalla = true; grabar(); }
+    }
+    function grabar() {
+      if (pidiendoMicro) return; if (!puede) { reposo("Este aparato no deja usar el micrófono aquí."); return; }
+      sueltaMicro(); audio = null;
       navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (st) {
         pidiendoMicro = false;
         if (!document.body.contains(caja)) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
@@ -84,10 +107,10 @@
       fetch("/api/dictar?tipo=" + encodeURIComponent(audio.type), { method: "POST", headers: { "x-clave": encodeURIComponent(D.clave()), "Content-Type": "application/octet-stream" }, body: audio })
         .catch(function () { throw new Error("No hay conexión."); })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || "No se ha podido pasar a texto (" + r.status + ")."); return j.texto; }); })
-        .then(function (t) { delete ta.dataset.dictando; audio = null; if (!t) { reposo("No se ha oído nada. Prueba más cerca del micrófono."); return; } ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n" : "") + t; ta.dispatchEvent(new Event("input")); reposo(); })
+        .then(function (t) { delete ta.dataset.dictando; audio = null; if (!t) { reposo("No se ha oído nada. Prueba más cerca del micrófono."); return; } anade(t); reposo(); })
         .catch(function (e) { delete ta.dataset.dictando; reposo(e.message); });
     }
-    if (!puede) return null;
+    if (!puede && !Voz) return null;
     reposo(); return caja;
   }
 
